@@ -316,8 +316,9 @@ prefer `PDO::connect()`.
 Two driver-specific methods, available on the same object as `duckdbAppender()`:
 
 ```php
-// Tables a query references, resolved by DuckDB's parser (UPDATE, DELETE, and
-// MERGE return []). Pass true to include a non-default schema.
+// Tables a query references, resolved by DuckDB's parser (UPDATE and DELETE
+// return [], as does MERGE on DuckDB 1.5.5+). Pass true to include a
+// non-default schema.
 $db->duckdbTableNames('SELECT * FROM users u JOIN s.orders o ON u.id = o.id');
 // ['orders', 'users']
 $db->duckdbTableNames('SELECT * FROM s.orders', true);   // ['s.orders']

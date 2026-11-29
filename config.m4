@@ -279,7 +279,7 @@ if test "$PHP_PDO_DUCKDB" != "no"; then
   AC_CHECK_DECLS([DUCKDB_TYPE_VARIANT], [],
     [pdo_duckdb_cleanup_staged_aliases; AC_MSG_ERROR([DuckDB 1.5.3 or newer headers are required (DUCKDB_TYPE_VARIANT is missing).])],
     [[#include <duckdb.h>]])
-  dnl DuckDB 1.5.3 through 1.5.5 report MERGE INTO as DUCKDB_STATEMENT_TYPE_INVALID.
+  dnl DuckDB 1.5.3 and 1.5.4 headers lack DUCKDB_STATEMENT_TYPE_MERGE_INTO (added in 1.5.5).
   AC_CHECK_DECLS([DUCKDB_STATEMENT_TYPE_MERGE_INTO], [], [], [[#include <duckdb.h>]])
   AC_CHECK_DECLS([DUCKDB_TYPE_TIMESTAMP_TZ_NS], [], [], [[#include <duckdb.h>]])
 
