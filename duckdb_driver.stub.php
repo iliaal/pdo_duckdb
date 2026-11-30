@@ -29,9 +29,10 @@ class PdoDuckDb_Ext
     public function duckdbAppender(string $table, string|array|null $schema = null, ?array $columns = null): \Pdo\Duckdb\Appender {}
 
     /**
-     * Return the tables a query references, using DuckDB's parser. UPDATE,
-     * DELETE, and MERGE yield an empty array; INSERT ... SELECT lists the
-     * tables it reads; DDL behavior is unspecified. With $qualified, a
+     * Return the tables a query references, using DuckDB's parser. UPDATE
+     * and DELETE yield an empty array, as does MERGE on DuckDB 1.5.5 or
+     * newer (older releases throw PDOException); INSERT ... SELECT lists
+     * the tables it reads; DDL behavior is unspecified. With $qualified, a
      * non-default schema is included (e.g. "s.orders"). A NUL byte in $query
      * throws ValueError; a query that cannot be parsed throws PDOException
      * with a detail-free message (prepare the query for specifics).
