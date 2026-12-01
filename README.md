@@ -356,8 +356,13 @@ strings, quoted identifiers, and dollar-quoted strings untouched. You can
 also bind the path in `ATTACH ? AS name`: preparing it neither creates nor
 attaches the database; `execute()` performs the attachment.
 
-Because `:` is reserved for placeholders, inline `STRUCT`/`MAP` literals in
-prepared queries must keep a space after the colon (`{'k': 1}`, not `{'k':1}`).
+`query()` and `prepare()` read `:` followed by a letter, digit, or underscore
+as a named placeholder unless a letter, digit, or underscore comes right before
+the colon; `exec()` doesn't scan for placeholders. In `query()` and `prepare()`,
+keep a space after the colon in inline `STRUCT`/`MAP` literals (`{'k': 1}`, not
+`{'k':1}`), and give list and string slices a start index right before the
+colon (`x[1:2]` or `list_slice(x, 1, 2)`, not `x[:2]` or `x[1 :2]`). Otherwise
+the query fails, or, if you bind that name, `x[:n]` reads as the index `x[n]`.
 
 ### Parameter binding
 
