@@ -356,9 +356,11 @@ strings, quoted identifiers, and dollar-quoted strings untouched. You can
 also bind the path in `ATTACH ? AS name`: preparing it neither creates nor
 attaches the database; `execute()` performs the attachment.
 
-`query()` and `prepare()` read `:` followed by a letter, digit, or underscore
-as a named placeholder unless a letter, digit, or underscore comes right before
-the colon; `exec()` doesn't scan for placeholders. In `query()` and `prepare()`,
+`query()` and `prepare()` read `:` followed by an ASCII letter, digit, or
+underscore as a named placeholder unless the byte right before the colon is an
+ASCII letter, digit, underscore, `$`, or any non-ASCII byte. A closing quote
+doesn't count, so `x["i":n]` still reads `:n`. `exec()` doesn't scan for
+placeholders. In `query()` and `prepare()`,
 keep a space after the colon in inline `STRUCT`/`MAP` literals (`{'k': 1}`, not
 `{'k':1}`), and give list and string slices a start index right before the
 colon (`x[1:2]` or `list_slice(x, 1, 2)`, not `x[:2]` or `x[1 :2]`). Otherwise
