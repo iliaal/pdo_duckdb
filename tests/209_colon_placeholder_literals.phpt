@@ -16,10 +16,10 @@ $fails = [
     "SELECT [1,2,3][:2]" => $unbound,
     "SELECT 'abcdef'[:3]" => $unbound,
     "SELECT x[:n] FROM (SELECT [1,2,3] x, 2 n)" => $unbound,
-    'SELECT x["i":n] FROM (SELECT [1,2,3] x, 1 i, 2 n)' => $unbound,
     "SELECT [1,2,3][1 :2]" => $parser,
     "SELECT {'k':1}" => $parser,
     "SELECT {'k':_x} FROM (SELECT 1 _x)" => $parser,
+    'SELECT x["i":n] FROM (SELECT [1,2,3] x, 1 i, 2 n)' => $parser,
 ];
 foreach ($fails as $sql => $reason) {
     foreach (['query', 'prepare'] as $method) {
