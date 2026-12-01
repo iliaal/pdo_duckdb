@@ -46,12 +46,13 @@ $stmt = $db->prepare("SELECT [10,20,30][:n]");
 $stmt->execute(['n' => 2]);
 var_dump($stmt->fetchColumn());
 
-var_dump($db->exec("CREATE TABLE t AS SELECT [1,2,3][:2] s, {'k':1} m"));
+// The CTAS row count differs across DuckDB versions; only acceptance matters.
+var_dump($db->exec("CREATE TABLE t AS SELECT [1,2,3][:2] s, {'k':1} m") !== false);
 var_dump($db->query("SELECT s, m FROM t")->fetch(PDO::FETCH_NUM));
 ?>
 --EXPECT--
 int(20)
-int(1)
+bool(true)
 array(2) {
   [0]=>
   string(6) "[1, 2]"
