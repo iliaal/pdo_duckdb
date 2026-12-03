@@ -30,12 +30,14 @@ class PdoDuckDb_Ext
 
     /**
      * Return the tables a query references, using DuckDB's parser. UPDATE
-     * and DELETE yield an empty array, as does MERGE on DuckDB 1.5.5 or
-     * newer (older releases throw PDOException); INSERT ... SELECT lists
-     * the tables it reads; DDL behavior is unspecified. With $qualified, a
-     * non-default schema is included (e.g. "s.orders"). A NUL byte in $query
-     * throws ValueError; a query that cannot be parsed throws PDOException
-     * with a detail-free message (prepare the query for specifics).
+     * and DELETE yield an empty array when DuckDB can prepare them, as does
+     * MERGE on DuckDB 1.5.5 or newer (older releases throw PDOException);
+     * INSERT ... SELECT lists the tables it reads; DDL behavior is
+     * unspecified. With $qualified, a non-default schema is included (e.g.
+     * "s.orders"). A NUL byte in $query throws ValueError; a query that
+     * cannot be parsed, or an UPDATE, DELETE or MERGE that cannot be
+     * prepared (e.g. a missing table or column), throws PDOException with
+     * a detail-free message (prepare the query for specifics).
      */
     public function duckdbTableNames(string $query, bool $qualified = false): array {}
 

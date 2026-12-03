@@ -1,5 +1,5 @@
 /* This is a generated file, edit pdo_duckdb.stub.php instead.
- * Stub hash: 2a02bdfbc177f6b2af4d875c81804cd14d397c4c */
+ * Stub hash: 194ed5733154f33b6807abd9827d94dedc180f1c */
 
 ZEND_BEGIN_ARG_INFO_EX(arginfo_class_Pdo_Duckdb_Appender___construct, 0, 0, 0)
 ZEND_END_ARG_INFO()
