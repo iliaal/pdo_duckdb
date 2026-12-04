@@ -1,5 +1,5 @@
 /* This is a generated file, edit duckdb_driver.stub.php instead.
- * Stub hash: 43cf27f02d5834f8785800d78624a78d40e7b52e */
+ * Stub hash: 88ce6283732328e1dfd2de2e2b47f55c8cff89f4 */
 
 ZEND_BEGIN_ARG_WITH_RETURN_OBJ_INFO_EX(arginfo_class_PdoDuckDb_Ext_duckdbAppender, 0, 1, Pdo\\Duckdb\\Appender, 0)
 	ZEND_ARG_TYPE_INFO(0, table, IS_STRING, 0)

@@ -317,8 +317,8 @@ Two driver-specific methods, available on the same object as `duckdbAppender()`:
 
 ```php
 // Tables a query references, resolved by DuckDB's parser (UPDATE and DELETE
-// return [], as does MERGE on DuckDB 1.5.5+). Pass true to include a
-// non-default schema.
+// return [] when their tables and columns exist, as does MERGE on DuckDB
+// 1.5.5+). Pass true to include a non-default schema.
 $db->duckdbTableNames('SELECT * FROM users u JOIN s.orders o ON u.id = o.id');
 // ['orders', 'users']
 $db->duckdbTableNames('SELECT * FROM s.orders', true);   // ['s.orders']
@@ -951,8 +951,11 @@ Other contracts:
 - **`duckdbTableNames()`.** An unparseable query throws `PDOException` with a
   detail-free message (`could not parse the query`); `prepare()` the query
   for the engine's specific error. `UPDATE`, `DELETE`, and `MERGE` yield `[]`
-  (`MERGE` needs DuckDB 1.5.5 or newer and throws on older releases);
-  `INSERT ... SELECT` lists the tables it reads. DDL behavior is unspecified.
+  only when DuckDB can prepare them (`MERGE` needs DuckDB 1.5.5 or newer and
+  throws on older releases); one that names a missing table or column, such
+  as `UPDATE nosuch SET a = 1`, throws the same `could not parse the query`
+  `PDOException`. `INSERT ... SELECT` lists the tables it reads. DDL behavior
+  is unspecified.
 
 ## Status
 
