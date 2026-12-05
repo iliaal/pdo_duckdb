@@ -43,11 +43,14 @@ foreach ($stmt as $row) {
 pie install iliaal/pdo_duckdb
 ```
 
-On Linux (x86_64/arm64), macOS (Apple Silicon), and Windows x64, PIE downloads a
-self-contained prebuilt binary. No DuckDB install or build toolchain needed. On
-Linux the glibc prebuilt baseline is 2.36 (Debian 12); Apple Silicon binaries
-target macOS 11.0. Binaries use the PHP patch minimums listed above so they
-include the checks that stop conversion and writes after a memory-limit error.
+When a matching archive is available, PIE downloads a self-contained prebuilt
+binary with no DuckDB install or build toolchain needed. Linux x86_64 and arm64
+have NTS and ZTS archives on glibc, but only NTS on musl (including Alpine).
+Apple Silicon macOS and Windows x64 have both threading variants. See the
+[binary targets](BUILDING.md#binary-targets-and-verification) for the full matrix.
+The glibc baseline is 2.36 (Debian 12), and Apple Silicon binaries target macOS
+11.0. Binaries use the PHP patch minimums listed above so they include the checks
+that stop conversion and writes after a memory-limit error.
 
 PIE selects binaries by PHP minor version, so an older patch can receive an
 incompatible binary. On older PHP patches or operating systems, build from
