@@ -24,6 +24,7 @@
 #include "php_pdo_duckdb.h"
 #include "php_pdo_duckdb_int.h"
 #include "pdo_duckdb_bridge_types.h"
+#include "pdo_duckdb_clock.h"
 #include "duckdb_value.h"
 #include <inttypes.h>
 
@@ -1256,7 +1257,7 @@ static bool pdo_duckdb_format_date_part(duckdb_date date, char *buf, size_t *len
 
 static size_t pdo_duckdb_format_time_part(duckdb_time_struct ts, char *buf)
 {
-	size_t len = (size_t)snprintf(buf, 32, "%02d:%02d:%02d", ts.hour, ts.min, ts.sec);
+	size_t len = pdo_duckdb_format_clock(buf, ts.hour, ts.min, ts.sec);
 	return pdo_duckdb_append_fraction(buf, len, ts.micros, 6);
 }
 
@@ -1535,7 +1536,7 @@ static bool pdo_duckdb_fast_col_to_string(duckdb_type tid, duckdb_logical_type l
 			ts.min = (int8_t)(nanos / (60LL * 1000000000LL));
 			nanos %= 60LL * 1000000000LL;
 			ts.sec = (int8_t)(nanos / 1000000000LL);
-			len = (size_t)snprintf(buf, sizeof(buf), "%02d:%02d:%02d", ts.hour, ts.min, ts.sec);
+			len = pdo_duckdb_format_clock(buf, ts.hour, ts.min, ts.sec);
 			len = pdo_duckdb_append_fraction(buf, len, nanos % 1000000000LL, 9);
 			ZVAL_STRINGL(result, buf, len);
 			return true;

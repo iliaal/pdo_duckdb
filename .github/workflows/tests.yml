@@ -26,6 +26,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Clock formatter fallback regression tests
+        run: |
+          cc -std=c99 -Wall -Wextra -Werror -I. config-tests/clock_format.c -o "$RUNNER_TEMP/clock_format"
+          "$RUNNER_TEMP/clock_format"
       - name: Required-test evidence regression tests
         run: bash config-tests/required_tests.sh
       - name: ASan argument forwarding regression tests
