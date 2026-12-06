@@ -25,6 +25,16 @@ foreach ($cases as $label => $expr) {
     $row = $db->query("SELECT $expr AS got, CAST($expr AS VARCHAR) AS want")->fetch(PDO::FETCH_ASSOC);
     echo $label, ': ', ($row['got'] === $row['want'] ? 'ok' : "MISMATCH {$row['got']} != {$row['want']}"), "\n";
 }
+
+$pattern = '0110001011010010';
+for ($length = 1; $length <= 16; $length++) {
+    $bits = substr($pattern, 0, $length);
+    $row = $db->query("SELECT '$bits'::BIT AS got, CAST('$bits'::BIT AS VARCHAR) AS want")->fetch(PDO::FETCH_ASSOC);
+    if ($row['got'] !== $row['want'] || $row['got'] !== $bits) {
+        echo "MISMATCH at length $length\n";
+    }
+}
+echo "BIT padding 0 through 7, with and without full bytes: checked\n";
 ?>
 --EXPECT--
 timetz fractional offset seconds: ok
@@ -37,3 +47,4 @@ interval hours overflow day boundary: ok
 interval months fallback: ok
 bit partial byte: ok
 bit full byte: ok
+BIT padding 0 through 7, with and without full bytes: checked

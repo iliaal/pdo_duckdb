@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prefix's plain `lib/` directory. `configure` now falls back to `lib/` when
   the multiarch directory holds no libduckdb.
 
+### Performance
+
+- Faster fetching of top-level `BIT` columns, especially longer bit strings.
+  The returned strings are unchanged.
+
 ## [0.10.0] - 2026-11-20
 
 ### Fixed

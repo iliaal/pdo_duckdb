@@ -1428,11 +1428,16 @@ static bool pdo_duckdb_interval_to_string(duckdb_interval iv, zval *result)
 
 static bool pdo_duckdb_bit_to_string(duckdb_string_t s, zval *result)
 {
+	static const char nibble_bits[16][5] = {
+		"0000", "0001", "0010", "0011", "0100", "0101", "0110", "0111",
+		"1000", "1001", "1010", "1011", "1100", "1101", "1110", "1111",
+	};
 	const uint8_t *raw = (const uint8_t *)duckdb_string_t_data(&s);
 	idx_t size = duckdb_string_t_length(s);
 	uint8_t padding;
 	idx_t payload_bits, bit_count, i;
 	zend_string *out;
+	char *dest;
 
 	if (size == 0) {
 		return false;
@@ -1448,13 +1453,22 @@ static bool pdo_duckdb_bit_to_string(duckdb_string_t s, zval *result)
 	bit_count = payload_bits - padding;
 
 	out = zend_string_alloc((size_t)bit_count, 0);
-	for (i = 0; i < bit_count; i++) {
-		idx_t payload_bit = padding + i;
-		uint8_t byte = raw[1 + payload_bit / 8];
-		uint8_t mask = (uint8_t)(1u << (7 - (payload_bit % 8)));
-		ZSTR_VAL(out)[i] = (byte & mask) ? '1' : '0';
+	dest = ZSTR_VAL(out);
+	i = 1;
+	/* DuckDB stores all padding in the first payload byte. */
+	if (padding != 0) {
+		uint8_t byte = raw[i++];
+		for (uint8_t bit = 8 - padding; bit != 0; bit--) {
+			*dest++ = (byte & (1u << (bit - 1))) ? '1' : '0';
+		}
 	}
-	ZSTR_VAL(out)[bit_count] = '\0';
+	for (; i < size; i++) {
+		uint8_t byte = raw[i];
+		memcpy(dest, nibble_bits[byte >> 4], 4);
+		memcpy(dest + 4, nibble_bits[byte & 0x0f], 4);
+		dest += 8;
+	}
+	*dest = '\0';
 	ZVAL_STR(result, out);
 	return true;
 }
