@@ -9,6 +9,12 @@ $db = new PDO('duckdb::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_
 $db->exec("SET TimeZone='UTC'");
 
 $cases = [
+    'time midnight' => "TIME '00:00:00'",
+    'time end of day' => "TIME '24:00:00'",
+    'time leading and trailing fractional zeros' => "TIME '01:02:03.000120'",
+    'time ns last nanosecond' => "TIME_NS '23:59:59.999999999'",
+    'time ns leading and trailing fractional zeros' => "TIME_NS '01:02:03.000000120'",
+    'timestamp pre-epoch' => "TIMESTAMP '1969-12-31 23:59:59.999999'",
     'timetz fractional offset seconds' => "TIMETZ '12:34:56.789123+02:30:15'",
     'timetz negative offset minutes' => "TIMETZ '12:34:56.789123-00:45'",
     'timestamptz normalizes utc' => "TIMESTAMPTZ '2024-02-29 12:34:56.789123+02:30'",
@@ -37,6 +43,12 @@ for ($length = 1; $length <= 16; $length++) {
 echo "BIT padding 0 through 7, with and without full bytes: checked\n";
 ?>
 --EXPECT--
+time midnight: ok
+time end of day: ok
+time leading and trailing fractional zeros: ok
+time ns last nanosecond: ok
+time ns leading and trailing fractional zeros: ok
+timestamp pre-epoch: ok
 timetz fractional offset seconds: ok
 timetz negative offset minutes: ok
 timestamptz normalizes utc: ok
