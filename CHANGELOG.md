@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Faster fetching of top-level `BIT` columns, especially longer bit strings.
   The returned strings are unchanged.
+- Faster fetching of top-level `HUGEINT`, `UHUGEINT`, and `DECIMAL` values
+  whose unscaled magnitude exceeds 64 bits. Returned strings are unchanged.
 
 ## [0.10.0] - 2026-11-20
 
