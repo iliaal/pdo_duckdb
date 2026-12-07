@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Faster fetching of top-level `TIME`, `TIME_NS`, `TIMETZ`, `TIMESTAMP`, and
+  `TIMESTAMPTZ` columns by writing two-digit clock fields directly. Returned
+  strings are unchanged.
 - Faster fetching of top-level `BIT` columns, especially longer bit strings.
   The returned strings are unchanged.
 
