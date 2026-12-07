@@ -916,41 +916,41 @@ static size_t pdo_duckdb_format_u128(uint64_t upper, uint64_t lower, char *out)
 		return pdo_duckdb_format_u64(lower, out);
 	}
 
+	/* Divide out nine decimal digits at once. Inner groups retain their
+	 * zero padding; the leading group uses only its significant digits. */
+	const uint32_t radix = 1000000000;
+	bool more;
 #if PDO_DUCKDB_HAVE_INT128
-	{
-		__uint128_t value = ((__uint128_t)upper << 64) | lower;
-
-		while (value) {
-			tmp[--pos] = (char)('0' + (value % 10));
-			value /= 10;
-		}
-	}
+	__uint128_t value = ((__uint128_t)upper << 64) | lower;
 #else
-	while (upper || lower) {
-		uint64_t q_upper = 0, q_lower = 0;
-		uint32_t rem = 0;
-		int bit;
-
-		for (bit = 127; bit >= 0; bit--) {
-			uint32_t b = bit >= 64
-				? (uint32_t)((upper >> (bit - 64)) & 1)
-				: (uint32_t)((lower >> bit) & 1);
-			rem = (uint32_t)((rem << 1) | b);
-			if (rem >= 10) {
-				rem -= 10;
-				if (bit >= 64) {
-					q_upper |= (uint64_t)1 << (bit - 64);
-				} else {
-					q_lower |= (uint64_t)1 << bit;
-				}
-			}
-		}
-
-		tmp[--pos] = (char)('0' + rem);
-		upper = q_upper;
-		lower = q_lower;
-	}
+	uint32_t limbs[4] = {(uint32_t)(upper >> 32), (uint32_t)upper,
+		(uint32_t)(lower >> 32), (uint32_t)lower};
 #endif
+
+	do {
+		uint32_t digits;
+#if PDO_DUCKDB_HAVE_INT128
+		digits = (uint32_t)(value % radix);
+		value /= radix;
+		more = value != 0;
+#else
+		/* rem < radix, so combining it with a 32-bit limb fits in u64. */
+		uint64_t rem = 0;
+		uint32_t nonzero = 0;
+		for (unsigned i = 0; i < 4; i++) {
+			uint64_t cur = (rem << 32) | limbs[i];
+			limbs[i] = (uint32_t)(cur / radix);
+			rem = cur % radix;
+			nonzero |= limbs[i];
+		}
+		digits = (uint32_t)rem;
+		more = nonzero != 0;
+#endif
+		for (unsigned i = 0; i < 9 && (more || digits || i == 0); i++) {
+			tmp[--pos] = (char)('0' + digits % 10);
+			digits /= 10;
+		}
+	} while (more);
 
 	memcpy(out, tmp + pos, sizeof(tmp) - pos);
 	return sizeof(tmp) - pos;
