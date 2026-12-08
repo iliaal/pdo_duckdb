@@ -1474,6 +1474,33 @@ static bool pdo_duckdb_bit_to_string(duckdb_string_t s, zval *result)
 	return true;
 }
 
+static zend_always_inline void pdo_duckdb_write_uuid_hex(char *out, uint64_t value, size_t digits)
+{
+	static const char hex[] = "0123456789abcdef";
+
+	while (digits != 0) {
+		out[--digits] = hex[value & 15];
+		value >>= 4;
+	}
+}
+
+/* Writes exactly 36 bytes, without a terminator. */
+static void pdo_duckdb_write_uuid(char *out, duckdb_uhugeint value)
+{
+	/* DuckDB flips the sign bit in the stored upper word for UUID ordering. */
+	uint64_t upper = value.upper ^ (UINT64_C(1) << 63);
+
+	pdo_duckdb_write_uuid_hex(out, upper >> 32, 8);
+	out[8] = '-';
+	pdo_duckdb_write_uuid_hex(out + 9, upper >> 16, 4);
+	out[13] = '-';
+	pdo_duckdb_write_uuid_hex(out + 14, upper, 4);
+	out[18] = '-';
+	pdo_duckdb_write_uuid_hex(out + 19, value.lower >> 48, 4);
+	out[23] = '-';
+	pdo_duckdb_write_uuid_hex(out + 24, value.lower, 12);
+}
+
 static bool pdo_duckdb_fast_col_to_string(duckdb_type tid, duckdb_logical_type lt, void *data, idx_t row, zval *result)
 {
 	char buf[64];
@@ -1565,22 +1592,10 @@ static bool pdo_duckdb_fast_col_to_string(duckdb_type tid, duckdb_logical_type l
 		}
 		case DUCKDB_TYPE_INTERVAL:
 			return pdo_duckdb_interval_to_string(((duckdb_interval *)data)[row], result);
-		case DUCKDB_TYPE_UUID: {
-			duckdb_uhugeint u = ((duckdb_uhugeint *)data)[row];
-			uint64_t tail;
-
-			u.upper ^= ((uint64_t)1 << 63);
-			tail = u.lower & UINT64_C(0x0000ffffffffffff);
-			snprintf(buf, sizeof(buf),
-				"%08" PRIx64 "-%04" PRIx64 "-%04" PRIx64 "-%04" PRIx64 "-%012" PRIx64,
-				u.upper >> 32,
-				(u.upper >> 16) & 0xffff,
-				u.upper & 0xffff,
-				u.lower >> 48,
-				tail);
+		case DUCKDB_TYPE_UUID:
+			pdo_duckdb_write_uuid(buf, ((duckdb_uhugeint *)data)[row]);
 			ZVAL_STRINGL(result, buf, 36);
 			return true;
-		}
 		case DUCKDB_TYPE_BIT:
 			return pdo_duckdb_bit_to_string(((duckdb_string_t *)data)[row], result);
 		default:
@@ -1767,7 +1782,6 @@ static bool pdo_duckdb_smart_append_fast_scalar(duckdb_type tid, duckdb_logical_
 		case DUCKDB_TYPE_DATE:
 		case DUCKDB_TYPE_TIMESTAMP:
 		case DUCKDB_TYPE_TIME:
-		case DUCKDB_TYPE_UUID:
 			ZVAL_UNDEF(&tmp);
 			if (!pdo_duckdb_fast_col_to_string(tid, lt, data, row, &tmp)) {
 				return false;
@@ -1784,6 +1798,13 @@ static bool pdo_duckdb_smart_append_fast_scalar(duckdb_type tid, duckdb_logical_
 			}
 			zval_ptr_dtor(&tmp);
 			return true;
+		case DUCKDB_TYPE_UUID: {
+			char uuid[36];
+
+			pdo_duckdb_write_uuid(uuid, ((duckdb_uhugeint *)data)[row]);
+			pdo_duckdb_smart_appendl(out, uuid, sizeof(uuid));
+			return true;
+		}
 		case DUCKDB_TYPE_VARCHAR: {
 			duckdb_string_t s = ((duckdb_string_t *)data)[row];
 			const char *p = duckdb_string_t_data(&s);
