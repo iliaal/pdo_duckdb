@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Faster fetching of top-level UUIDs and UUID leaves in nested values using
+  the direct string renderer. Their lowercase, dashed strings are unchanged.
 - Faster fetching of top-level `TIME`, `TIME_NS`, `TIMETZ`, `TIMESTAMP`, and
   `TIMESTAMPTZ` columns by writing two-digit clock fields directly. Returned
   strings are unchanged.
