@@ -1224,6 +1224,30 @@ static size_t pdo_duckdb_append_fraction(char *buf, size_t len, int64_t fraction
 		return len;
 	}
 
+	/* DuckDB stores microsecond and nanosecond fractions as non-negative
+	 * values within the respective precision. Keep the formatter fallback. */
+	if ((uint64_t)fraction < (width == 6 ? 1000000U : 1000000000U)) {
+		uint32_t digits = (uint32_t)fraction;
+		char *out = buf + len;
+
+		*out++ = '.';
+		char *micros = out;
+		if (width == 9) {
+			uint32_t leading = digits / 1000000U;
+			out[0] = '0' + leading / 100U;
+			pdo_duckdb_write_two_digits(out + 1, leading % 100U);
+			digits %= 1000000U;
+			micros += 3;
+		}
+		pdo_duckdb_write_two_digits(micros, digits / 10000U);
+		pdo_duckdb_write_two_digits(micros + 2, digits / 100U % 100U);
+		pdo_duckdb_write_two_digits(micros + 4, digits % 100U);
+		while (out[keep - 1] == '0') {
+			keep--;
+		}
+		return len + 1 + (size_t)keep;
+	}
+
 	snprintf(frac, sizeof(frac), "%0*" PRId64, width, fraction);
 	while (keep > 0 && frac[keep - 1] == '0') {
 		keep--;
