@@ -35,6 +35,10 @@ pdd_bridge_status pdd_bridge_type_is_tuple(duckdb_logical_type type, bool *out, 
 pdd_bridge_status pdd_bridge_type_field_name(duckdb_logical_type type, idx_t field, pdd_bridge_bytes *out,
                                             pdd_bridge_error *error);
 
+/* Read a valid, in-bounds BOOL or signed/unsigned-through-32-bit integer
+ * (or BIGINT) from a flat vector. Non-flat vectors and other types return false. */
+bool pdd_bridge_value_flat_integer(duckdb_vector vector, idx_t row, int64_t *out);
+
 /* row_count is the containing chunk's size, not vector capacity. */
 pdd_bridge_status pdd_bridge_value_from_vector(duckdb_vector vector, idx_t row, idx_t row_count,
                                                pdd_bridge_value **out, pdd_bridge_error *error);

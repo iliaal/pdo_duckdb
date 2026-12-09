@@ -37,6 +37,9 @@ main() (
     "${repo}/tests/bridge/geometry.cpp" "${links[@]}" -o "${build_dir}/geometry"
   "${build_dir}/geometry"
   "${CXX:-c++}" "${cxx_flags[@]}" "${includes[@]}" "${build_dir}/bridge.o" \
+    "${build_dir}/types-bridge.o" "${build_dir}/variant-bridge.o" "${repo}/tests/bridge/numeric.cpp" "${links[@]}" -o "${build_dir}/numeric"
+  "${build_dir}/numeric"
+  "${CXX:-c++}" "${cxx_flags[@]}" "${includes[@]}" "${build_dir}/bridge.o" \
     "${repo}/pdo_duckdb_bridge_query.cpp" "${repo}/tests/bridge/query.cpp" "${links[@]}" -o "${build_dir}/query"
   "${build_dir}/query" "${3:-}"
   "${CXX:-c++}" "${cxx_flags[@]}" "${includes[@]}" "${build_dir}/bridge.o" \

@@ -608,6 +608,21 @@ static zend_result pdo_duckdb_value_native_impl(pdo_duckdb_value_context *contex
 		pdo_duckdb_value_insert(out, "value", sizeof("value") - 1, &frame->item);
 		return SUCCESS;
 	}
+	if (type == DUCKDB_TYPE_BOOLEAN || type == DUCKDB_TYPE_TINYINT || type == DUCKDB_TYPE_SMALLINT
+			|| type == DUCKDB_TYPE_INTEGER || type == DUCKDB_TYPE_BIGINT || type == DUCKDB_TYPE_UTINYINT
+			|| type == DUCKDB_TYPE_USMALLINT || type == DUCKDB_TYPE_UINTEGER) {
+		int64_t integer;
+		if (pdd_bridge_value_flat_integer(vector, row, &integer)) {
+#if SIZEOF_ZEND_LONG < 8
+			/* Keep the bridge's exact decimal-string fallback on 32-bit PHP. */
+			if (integer >= ZEND_LONG_MIN && integer <= ZEND_LONG_MAX)
+#endif
+			{
+				ZVAL_LONG(out, (zend_long)integer);
+				return SUCCESS;
+			}
+		}
+	}
 	if (pdd_bridge_value_from_vector(vector, row, row_count, &frame->value, &context->error) != PDD_BRIDGE_OK
 			|| pdd_bridge_value_to_c(frame->value, &frame->scalar, &context->error) != PDD_BRIDGE_OK) return FAILURE;
 	return pdo_duckdb_value_scalar(context, frame, type, out);
