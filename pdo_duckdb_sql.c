@@ -454,26 +454,42 @@ size_t pdo_duckdb_sql_binding_slot(const pdo_duckdb_sql_plan *plan, zend_ulong p
 	return slot ? (size_t)Z_LVAL_P(slot) : SIZE_MAX;
 }
 
+void pdo_duckdb_sql_append_quoted_long(smart_str *output, const char *data, size_t length)
+{
+	const char *end = data + length;
+	size_t quotes = 0;
+	for (const char *p = data; (p = memchr(p, '\'', (size_t)(end - p))) != NULL; p++) {
+		quotes++;
+	}
+	char *out = smart_str_extend(output, zend_safe_address_guarded(1, length, quotes + 2));
+	*out++ = '\'';
+	/* Copy each run up to and including a quote, then double that quote. */
+	while (quotes--) {
+		const char *quote = memchr(data, '\'', (size_t)(end - data));
+		size_t run = (size_t)(quote - data) + 1;
+		memcpy(out, data, run);
+		out += run;
+		*out++ = '\'';
+		data += run;
+	}
+	memcpy(out, data, (size_t)(end - data));
+	out[end - data] = '\'';
+}
+
 static void pdo_duckdb_sql_append_bytes(smart_str *output, const char *data, size_t length, bool blob)
 {
 	if (blob || memchr(data, '\0', length)) {
 		static const char hex[] = "0123456789abcdef";
 		smart_str_appends(output, blob ? "system.main.from_hex('" : "system.main.decode(system.main.from_hex('");
+		char *out = smart_str_extend(output, zend_safe_address_guarded(length, 2, 0));
 		for (size_t i = 0; i < length; i++) {
 			unsigned char c = (unsigned char)data[i];
-			smart_str_appendc(output, hex[c >> 4]);
-			smart_str_appendc(output, hex[c & 15]);
+			*out++ = hex[c >> 4];
+			*out++ = hex[c & 15];
 		}
 		smart_str_appends(output, blob ? "')" : "'))");
 	} else {
-		smart_str_appendc(output, '\'');
-		for (size_t i = 0; i < length; i++) {
-			if (data[i] == '\'') {
-				smart_str_appendc(output, '\'');
-			}
-			smart_str_appendc(output, data[i]);
-		}
-		smart_str_appendc(output, '\'');
+		pdo_duckdb_sql_append_quoted(output, data, length);
 	}
 }
 
@@ -546,12 +562,4 @@ zend_string *pdo_duckdb_sql_expand(const pdo_duckdb_sql_plan *plan,
 		}
 	}
 	return pdo_duckdb_sql_render(plan, values, false);
-}
-
-zend_string *pdo_duckdb_sql_quote_bytes(const char *data, size_t length, bool blob)
-{
-	smart_str output = {0};
-	pdo_duckdb_sql_append_bytes(&output, data, length, blob);
-	smart_str_0(&output);
-	return output.s;
 }

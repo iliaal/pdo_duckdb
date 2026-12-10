@@ -1574,9 +1574,6 @@ static zend_long duckdb_handle_doer(pdo_dbh_t *dbh, const zend_string *sql)
 /* DuckDB uses standard SQL single-quote escaping (double the quote). */
 static zend_string *duckdb_handle_quoter(pdo_dbh_t *dbh, const zend_string *unquoted, enum pdo_param_type paramtype)
 {
-	const char *src = ZSTR_VAL(unquoted);
-	size_t srclen = ZSTR_LEN(unquoted);
-	size_t i;
 	smart_str buf = {0};
 
 	if (UNEXPECTED(zend_str_has_nul_byte(unquoted))) {
@@ -1585,14 +1582,7 @@ static zend_string *duckdb_handle_quoter(pdo_dbh_t *dbh, const zend_string *unqu
 		return NULL;
 	}
 
-	smart_str_appendc(&buf, '\'');
-	for (i = 0; i < srclen; i++) {
-		if (src[i] == '\'') {
-			smart_str_appendc(&buf, '\'');
-		}
-		smart_str_appendc(&buf, src[i]);
-	}
-	smart_str_appendc(&buf, '\'');
+	pdo_duckdb_sql_append_quoted(&buf, ZSTR_VAL(unquoted), ZSTR_LEN(unquoted));
 	smart_str_0(&buf);
 
 	{
