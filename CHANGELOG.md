@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the direct string renderer. On 65,536 rows, `fetchAll()` with two UUID
   columns took 14.10 ms instead of 23.98 ms, and with a list of two UUIDs
   16.53 ms instead of 26.09 ms. Their lowercase, dashed strings are unchanged.
+- Write nonzero fractional seconds directly in the string renderer for
+  `TIME`, `TIME_NS`, `TIMETZ`, `TIMESTAMP`, `TIMESTAMPTZ`, and month-free
+  `INTERVAL` values. On Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1),
+  `fetchAll()` for 65,536 log rows with two fractional timestamp columns
+  took 15.59 ms instead of 18.41 ms. The strings are unchanged.
 - Faster fetching of top-level `TIME`, `TIME_NS`, `TIMETZ`, `TIMESTAMP`, and
   `TIMESTAMPTZ` columns by writing two-digit clock fields directly. Returned
   strings are unchanged.
