@@ -28,6 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Faster fetching of top-level `TIME`, `TIME_NS`, `TIMETZ`, `TIMESTAMP`, and
   `TIMESTAMPTZ` columns by writing two-digit clock fields directly. Returned
   strings are unchanged.
+- Skip the per-row conversion scan when the result has no nested or ENUM
+  columns that need it, and no VARCHAR columns that could carry native JSON
+  when native structures are enabled. On Linux x86-64 (PHP 8.4.28, DuckDB
+  2.0.1), `fetchAll()` for 65,536 rows with 16 numeric/Boolean columns took
+  24.36 ms before and 15.21 ms after with native structures enabled, or
+  16.86 ms before and 15.26 ms after in default mode. Returned values are unchanged.
 - Faster fetching of top-level `BIT` columns, especially longer bit strings.
   The returned strings are unchanged.
 - Faster fetching of top-level `HUGEINT`, `UHUGEINT`, and `DECIMAL` values

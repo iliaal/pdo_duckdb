@@ -534,6 +534,8 @@ static void pdo_duckdb_stmt_clear_converted_row(pdo_duckdb_stmt *S, bool release
 static void pdo_duckdb_stmt_reset_result(pdo_duckdb_stmt *S)
 {
 	pdo_duckdb_stmt_clear_converted_row(S, true);
+	S->has_canonical_cols = false;
+	S->has_varchar_cols = false;
 	if (S->variant_cols) {
 		efree(S->variant_cols);
 		S->variant_cols = NULL;
@@ -618,6 +620,22 @@ static int pdo_duckdb_stmt_bridge_error(pdo_stmt_t *stmt, pdd_bridge_error *erro
 	return 0;
 }
 
+static bool pdo_duckdb_type_needs_canonical_row(duckdb_type type)
+{
+	switch (type) {
+		case DUCKDB_TYPE_LIST:
+		case DUCKDB_TYPE_ARRAY:
+		case DUCKDB_TYPE_STRUCT:
+		case DUCKDB_TYPE_MAP:
+		case DUCKDB_TYPE_UNION:
+		case DUCKDB_TYPE_VARIANT:
+		case DUCKDB_TYPE_ENUM:
+			return true;
+		default:
+			return false;
+	}
+}
+
 static bool pdo_duckdb_stmt_cache_columns(pdo_stmt_t *stmt)
 {
 	pdo_duckdb_stmt *S = (pdo_duckdb_stmt *)stmt->driver_data;
@@ -658,6 +676,8 @@ static bool pdo_duckdb_stmt_cache_columns(pdo_stmt_t *stmt)
 			S->col_logical_types[c] = duckdb_column_logical_type(&S->result, c);
 		}
 		S->col_count = c + 1;
+		S->has_canonical_cols |= pdo_duckdb_type_needs_canonical_row(S->col_types[c]);
+		S->has_varchar_cols |= S->col_types[c] == DUCKDB_TYPE_VARCHAR;
 		S->col_variant_probes[c] = pdo_duckdb_variant_probe_build(S->col_logical_types[c]);
 		if (S->col_variant_probes[c]) {
 			flagged++;
@@ -2769,12 +2789,12 @@ static int pdo_duckdb_stmt_fetched_row(pdo_stmt_t *stmt)
 		goto failed;
 #endif
 	}
-	for (idx_t c = 0; c < S->col_count; c++) {
+	/* Scalar columns are converted lazily by get_col(), except that native
+	 * mode must also consider VARCHAR columns for the JSON type alias. */
+	idx_t eager_count = (S->has_canonical_cols || (S->row_native && S->has_varchar_cols)) ? S->col_count : 0;
+	for (idx_t c = 0; c < eager_count; c++) {
 		if (PDO_DUCKDB_HAS_OOM()) goto failed;
-		bool canonical = S->col_types[c] == DUCKDB_TYPE_LIST || S->col_types[c] == DUCKDB_TYPE_ARRAY
-			|| S->col_types[c] == DUCKDB_TYPE_STRUCT || S->col_types[c] == DUCKDB_TYPE_MAP
-			|| S->col_types[c] == DUCKDB_TYPE_UNION || S->col_types[c] == DUCKDB_TYPE_VARIANT
-			|| S->col_types[c] == DUCKDB_TYPE_ENUM;
+		bool canonical = pdo_duckdb_type_needs_canonical_row(S->col_types[c]);
 		bool native = false;
 		if (S->row_native && !pdo_duckdb_stmt_column_has_scalar_binding(stmt, c)
 				&& pdo_duckdb_value_is_structured(S->col_logical_types[c], &native, &error) == FAILURE) {
