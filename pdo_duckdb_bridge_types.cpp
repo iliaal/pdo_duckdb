@@ -488,6 +488,24 @@ pdd_bridge_status pdd_bridge_type_field_name(duckdb_logical_type type, idx_t fie
     });
 }
 
+bool pdd_bridge_value_flat_integer(duckdb_vector vector, idx_t row, int64_t *out) {
+    auto &v = *reinterpret_cast<duckdb::Vector *>(vector);
+    if (v.GetVectorType() != duckdb::VectorType::FLAT_VECTOR) return false;
+    using duckdb::FlatVector;
+    using duckdb::LogicalTypeId;
+    switch (v.GetType().id()) {
+        case LogicalTypeId::BOOLEAN:  *out = FlatVector::GetData<bool>(v)[row] ? 1 : 0; return true;
+        case LogicalTypeId::TINYINT:  *out = FlatVector::GetData<int8_t>(v)[row]; return true;
+        case LogicalTypeId::SMALLINT: *out = FlatVector::GetData<int16_t>(v)[row]; return true;
+        case LogicalTypeId::INTEGER:  *out = FlatVector::GetData<int32_t>(v)[row]; return true;
+        case LogicalTypeId::BIGINT:   *out = FlatVector::GetData<int64_t>(v)[row]; return true;
+        case LogicalTypeId::UTINYINT: *out = FlatVector::GetData<uint8_t>(v)[row]; return true;
+        case LogicalTypeId::USMALLINT: *out = FlatVector::GetData<uint16_t>(v)[row]; return true;
+        case LogicalTypeId::UINTEGER: *out = FlatVector::GetData<uint32_t>(v)[row]; return true;
+        default: return false;
+    }
+}
+
 pdd_bridge_status pdd_bridge_value_from_vector(duckdb_vector vector, idx_t row, idx_t row_count,
                                                pdd_bridge_value **out, pdd_bridge_error *error) {
     if (out) { *out = nullptr; }

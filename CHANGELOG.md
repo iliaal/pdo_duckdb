@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The returned strings are unchanged.
 - Faster fetching of top-level `HUGEINT`, `UHUGEINT`, and `DECIMAL` values
   whose unscaled magnitude exceeds 64 bits. Returned strings are unchanged.
+- With native structures enabled, fetch Boolean and integer leaves (through
+  `BIGINT` and `UINTEGER`) directly from flat vectors when they fit in a PHP
+  integer. On Linux x86-64, `fetchAll()` for 32,768 sensor rows with a readings
+  list and a status struct took 205.96 ms instead of 280.76 ms. Returned values,
+  including exact strings for integers too wide on 32-bit PHP, are unchanged.
 
 ## [0.10.0] - 2026-11-20
 
