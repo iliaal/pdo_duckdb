@@ -1247,6 +1247,19 @@ static bool pdo_duckdb_format_date_part(duckdb_date date, char *buf, size_t *len
 		return false;
 	}
 
+	/* Four-digit years use the same fixed-width writer as clock fields.
+	 * Keep the minimum-width format for years that need more digits. */
+	if (ds.year < 10000) {
+		pdo_duckdb_write_two_digits(buf, (unsigned int)ds.year / 100);
+		pdo_duckdb_write_two_digits(buf + 2, (unsigned int)ds.year % 100);
+		buf[4] = '-';
+		pdo_duckdb_write_two_digits(buf + 5, (unsigned int)ds.month);
+		buf[7] = '-';
+		pdo_duckdb_write_two_digits(buf + 8, (unsigned int)ds.day);
+		*len = 10;
+		return true;
+	}
+
 	n = snprintf(buf, 32, "%04d-%02d-%02d", ds.year, ds.month, ds.day);
 	if (n < 0 || n >= 32) {
 		return false;
