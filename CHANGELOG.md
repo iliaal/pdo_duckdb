@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Write clock digits directly when fetching top-level month-free INTERVAL
+  strings. On Linux x86-64, fetching 65,536 rows with two elapsed-duration
+  columns went from 11.94 ms to 7.76 ms with identical strings.
 - Fetch top-level `DATE`, `TIMESTAMP`, and `TIMESTAMPTZ` values faster when
   their finite years are 1 through 9999. On Linux x86-64, fetching 65,536
   order rows with two date columns and one timestamp took 21.33 ms instead
@@ -87,9 +90,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   such as a build for 8.4.28 loaded on 8.4.27. Previously such a build loaded
   and then killed the process with an `undefined symbol` error on the first
   call that needed a newer engine function. Requires PHP 8.3 or later headers.
-- Write clock digits directly when fetching top-level month-free INTERVAL
-  strings. On Linux x86-64, fetching 65,536 rows with two elapsed-duration
-  columns went from 11.94 ms to 7.76 ms with identical strings.
 
 ### Compatibility
 
