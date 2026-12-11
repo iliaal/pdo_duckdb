@@ -1758,8 +1758,6 @@ static bool pdo_duckdb_nested_varchar_needs_quotes(const char *p, size_t len)
 
 static void pdo_duckdb_smart_append_escaped_varchar(smart_str *out, const char *p, size_t len)
 {
-	size_t i;
-
 	if (len == 0) {
 		pdo_duckdb_smart_appends(out, "''");
 		return;
@@ -1769,11 +1767,21 @@ static void pdo_duckdb_smart_append_escaped_varchar(smart_str *out, const char *
 		return;
 	}
 	pdo_duckdb_smart_appendc(out, '\'');
-	for (i = 0; i < len && !PDO_DUCKDB_HAS_OOM(); i++) {
-		if (p[i] == '\'' || p[i] == '\\') {
-			pdo_duckdb_smart_appendc(out, '\\');
+	/* Bound each append so long quoted values still check deferred OOM. */
+	for (size_t start = 0; start < len && !PDO_DUCKDB_HAS_OOM();) {
+		size_t limit = start + MIN(len - start, 4096);
+		size_t i = start;
+		while (i < limit && p[i] != '\'' && p[i] != '\\') {
+			i++;
 		}
-		pdo_duckdb_smart_appendc(out, p[i]);
+		if (i != start) {
+			pdo_duckdb_smart_appendl(out, p + start, i - start);
+		}
+		if (i < limit) {
+			char escaped[2] = { '\\', p[i++] };
+			pdo_duckdb_smart_appendl(out, escaped, sizeof(escaped));
+		}
+		start = i;
 	}
 	pdo_duckdb_smart_appendc(out, '\'');
 }

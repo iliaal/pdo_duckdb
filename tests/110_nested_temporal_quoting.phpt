@@ -98,6 +98,21 @@ foreach ($gen as $type => $g) {
         printf("%s %s: %d rows, %d mismatches\n", $type, $name, count($rows), $bad);
     }
 }
+// Check spans immediately before, at and after the bounded append size.
+$sql = <<<'SQL'
+WITH v AS (
+    SELECT repeat('a', n::INTEGER) || chr(39) || chr(92) || 'café, tail' AS x
+    FROM range(4095, 4098) r(n)
+)
+SELECT [x, 'plain'] AS got_list, CAST([x, 'plain'] AS VARCHAR) AS want_list,
+       map([x], [x]) AS got_map, CAST(map([x], [x]) AS VARCHAR) AS want_map
+FROM v
+SQL;
+$longMatches = true;
+foreach ($db->query($sql)->fetchAll(PDO::FETCH_NUM) as [$gotList, $wantList, $gotMap, $wantMap]) {
+    $longMatches = $longMatches && $gotList === $wantList && $gotMap === $wantMap;
+}
+echo 'long escaped list and map: ', $longMatches ? "canonical\n" : "MISMATCH\n";
 ?>
 --EXPECT--
 literal 1: canonical
@@ -162,3 +177,4 @@ VARCHAR map_key: 500 rows, 0 mismatches
 VARCHAR map_value: 500 rows, 0 mismatches
 VARCHAR array: 500 rows, 0 mismatches
 VARCHAR union: 500 rows, 0 mismatches
+long escaped list and map: canonical
