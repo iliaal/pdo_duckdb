@@ -1564,15 +1564,10 @@ static bool pdo_duckdb_fast_col_to_string(duckdb_type tid, duckdb_logical_type l
 	size_t len;
 
 	switch (tid) {
-		case DUCKDB_TYPE_UBIGINT: {
-			char tmp[32];
-			int n = snprintf(tmp, sizeof(tmp), "%" PRIu64, ((uint64_t *)data)[row]);
-			if (n < 0 || n >= (int)sizeof(tmp)) {
-				return false;
-			}
-			ZVAL_STRINGL(result, tmp, (size_t)n);
+		case DUCKDB_TYPE_UBIGINT:
+			len = pdo_duckdb_format_u64(((uint64_t *)data)[row], buf);
+			ZVAL_STRINGL(result, buf, len);
 			return true;
-		}
 		case DUCKDB_TYPE_HUGEINT:
 			ZVAL_STR(result, pdo_duckdb_hugeint_to_string(((duckdb_hugeint *)data)[row]));
 			return true;
@@ -1827,12 +1822,14 @@ static bool pdo_duckdb_smart_append_fast_scalar(duckdb_type tid, duckdb_logical_
 		case DUCKDB_TYPE_UINTEGER:
 			pdo_duckdb_smart_append_u64(out, ((uint32_t *)data)[row]);
 			return true;
+		case DUCKDB_TYPE_UBIGINT:
+			pdo_duckdb_smart_append_u64(out, ((uint64_t *)data)[row]);
+			return true;
 		default:
 			break;
 	}
 
 	switch (tid) {
-		case DUCKDB_TYPE_UBIGINT:
 		case DUCKDB_TYPE_HUGEINT:
 		case DUCKDB_TYPE_UHUGEINT:
 		case DUCKDB_TYPE_DECIMAL:
