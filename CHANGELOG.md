@@ -44,6 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `PDO::quote()` copies strings over 64 bytes in runs between quotes:
   quoting 4,092 bytes with 66 quotes took 0.85 µs instead of 2.75 µs (median
   of 21 runs, PHP 8.3, x86-64 Intel Xeon). Quoted output is unchanged.
+- In the default string fetch mode, quoted text inside nested values copies
+  unescaped spans in bounded runs. On Linux x86-64 (AMD EPYC 9V74, PHP 8.4.28,
+  DuckDB 2.0.1), executing and fetching 10,000 shipment-label lists took
+  2.96 ms instead of 3.47 ms. Returned strings are unchanged.
 - Faster fetching of top-level `HUGEINT`, `UHUGEINT`, and `DECIMAL` values
   whose unscaled magnitude exceeds 64 bits. Returned strings are unchanged.
 - With native structures enabled, fetch Boolean and integer leaves (through
