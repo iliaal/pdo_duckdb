@@ -1428,7 +1428,6 @@ static size_t pdo_duckdb_format_interval_time_part(int64_t micros, char *buf)
 	uint64_t hours = abs_micros / 3600000000ULL;
 	uint64_t minutes, seconds, frac;
 	size_t pos = 0;
-	int n;
 
 	abs_micros %= 3600000000ULL;
 	minutes = abs_micros / 60000000ULL;
@@ -1439,11 +1438,19 @@ static size_t pdo_duckdb_format_interval_time_part(int64_t micros, char *buf)
 	if (micros < 0) {
 		buf[pos++] = '-';
 	}
-	n = snprintf(buf + pos, 64 - pos, "%02" PRIu64 ":%02" PRIu64 ":%02" PRIu64, hours, minutes, seconds);
-	if (n < 0 || n >= (int)(64 - pos)) {
-		return 0;
+	if (hours < 100) {
+		pdo_duckdb_write_two_digits(buf + pos, (unsigned int)hours);
+		pos += 2;
+	} else {
+		/* INTERVAL stores elapsed microseconds, not a time of day. */
+		pos += pdo_duckdb_format_u64(hours, buf + pos);
 	}
-	pos += (size_t)n;
+	buf[pos++] = ':';
+	pdo_duckdb_write_two_digits(buf + pos, (unsigned int)minutes);
+	pos += 2;
+	buf[pos++] = ':';
+	pdo_duckdb_write_two_digits(buf + pos, (unsigned int)seconds);
+	pos += 2;
 	return pdo_duckdb_append_fraction(buf, pos, (int64_t)frac, 6);
 }
 

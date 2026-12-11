@@ -22,6 +22,11 @@ $cases = [
     "INTERVAL '-1 microsecond'" => "-00:00:00.000001",
     "INTERVAL '2 days 3 hours 120 microseconds'" => "2 days 03:00:00.00012",
     "INTERVAL '1 month 120 microseconds'" => "1 month 00:00:00.00012",
+    "INTERVAL '0 microseconds'" => "00:00:00",
+    "INTERVAL '99 hours 59 minutes 59 seconds 999999 microseconds'" => "99:59:59.999999",
+    "INTERVAL '100 hours 1 minute 2 seconds 30 microseconds'" => "100:01:02.00003",
+    "INTERVAL '1 day -101 hours -2 minutes -3 seconds -4 microseconds'" => "1 day -101:02:03.000004",
+    "to_microseconds(9223372036854775807::BIGINT)" => "2562047788:00:54.775807",
     "NULL::TIME_NS" => null,
 ];
 foreach ($cases as $expr => $want) {
@@ -37,4 +42,4 @@ echo count($cases), " scalar cases matched\n";
 ?>
 --EXPECT--
 bool(true)
-15 scalar cases matched
+20 scalar cases matched
