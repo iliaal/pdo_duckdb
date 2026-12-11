@@ -53,6 +53,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   2.96 ms instead of 3.47 ms. Returned strings are unchanged.
 - Faster fetching of top-level `HUGEINT`, `UHUGEINT`, and `DECIMAL` values
   whose unscaled magnitude exceeds 64 bits. Returned strings are unchanged.
+- Format top-level `UBIGINT` values directly and avoid temporary PHP strings
+  for `UBIGINT` leaves in the fast nested string renderer. On Linux x86-64
+  (PHP 8.4.28, DuckDB 2.0.1), executing and fetching 65,536 rows with two
+  unsigned IDs took 12.19 ms instead of 13.83 ms, and fetching the pairs as
+  lists took 18.47 ms instead of 22.48 ms. Returned strings are unchanged.
 - With native structures enabled, fetch Boolean and integer leaves (through
   `BIGINT` and `UINTEGER`) directly from flat vectors when they fit in a PHP
   integer. On Linux x86-64, `fetchAll()` for 32,768 sensor rows with a readings
