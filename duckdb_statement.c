@@ -1318,29 +1318,35 @@ static size_t pdo_duckdb_format_time_part(duckdb_time_struct ts, char *buf)
 	return pdo_duckdb_append_fraction(buf, len, ts.micros, 6);
 }
 
+/* An int32_t offset needs at most sign + six hour digits + :MM:SS. */
 static size_t pdo_duckdb_format_tz_offset(int32_t offset, char *buf)
 {
 	int64_t off = offset;
-	char sign = '+';
-	int64_t hours, minutes, seconds;
-	int n;
+	unsigned int minutes, seconds;
+	size_t len = 0;
 
+	buf[len++] = off < 0 ? '-' : '+';
 	if (off < 0) {
-		sign = '-';
 		off = -off;
 	}
 
-	hours = off / 3600;
-	minutes = (off % 3600) / 60;
-	seconds = off % 60;
-	if (seconds) {
-		n = snprintf(buf, 16, "%c%02" PRId64 ":%02" PRId64 ":%02" PRId64, sign, hours, minutes, seconds);
-	} else if (minutes) {
-		n = snprintf(buf, 16, "%c%02" PRId64 ":%02" PRId64, sign, hours, minutes);
-	} else {
-		n = snprintf(buf, 16, "%c%02" PRId64, sign, hours);
+	if (off < 10 * 3600) {
+		buf[len++] = '0';
 	}
-	return (n > 0 && n < 16) ? (size_t)n : 0;
+	len += pdo_duckdb_format_u64((uint64_t)off / 3600, buf + len);
+	minutes = (unsigned int)(off % 3600) / 60;
+	seconds = (unsigned int)(off % 60);
+	if (minutes || seconds) {
+		buf[len++] = ':';
+		pdo_duckdb_write_two_digits(buf + len, minutes);
+		len += 2;
+	}
+	if (seconds) {
+		buf[len++] = ':';
+		pdo_duckdb_write_two_digits(buf + len, seconds);
+		len += 2;
+	}
+	return len;
 }
 
 static uint64_t pdo_duckdb_abs_i64(int64_t v)
@@ -1605,9 +1611,6 @@ static bool pdo_duckdb_fast_col_to_string(duckdb_type tid, duckdb_logical_type l
 
 			len = pdo_duckdb_format_time_part(ts.time, buf);
 			olen = pdo_duckdb_format_tz_offset(ts.offset, buf + len);
-			if (olen == 0 || len + olen >= sizeof(buf)) {
-				return false;
-			}
 			ZVAL_STRINGL(result, buf, len + olen);
 			return true;
 		}

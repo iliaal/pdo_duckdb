@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Render offsets directly when fetching top-level non-NULL `TIMETZ` strings.
+  On Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1), querying and fetching 65,536
+  shift rows with two `TIMETZ` columns took 15.05 ms instead of 18.29 ms,
+  with identical rows.
 - Write clock digits directly when fetching top-level month-free INTERVAL
   strings. On Linux x86-64, fetching 65,536 rows with two elapsed-duration
   columns went from 11.94 ms to 7.76 ms with identical strings.
