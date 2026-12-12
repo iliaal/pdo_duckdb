@@ -58,6 +58,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (PHP 8.4.28, DuckDB 2.0.1), executing and fetching 65,536 rows with two
   unsigned IDs took 12.19 ms instead of 13.83 ms, and fetching the pairs as
   lists took 18.47 ms instead of 22.48 ms. Returned strings are unchanged.
+- With native structures enabled and fetch stringification disabled, reuse
+  each unbound column's native type classification for the current result.
+  On AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1), executing and
+  fetching 65,536 shipment rows with five text columns took 17.17 ms instead
+  of 32.78 ms. Returned values and scalar binding behavior are unchanged.
 - With native structures enabled, fetch Boolean and integer leaves (through
   `BIGINT` and `UINTEGER`) directly from flat vectors when they fit in a PHP
   integer. On Linux x86-64, `fetchAll()` for 32,768 sensor rows with a readings
