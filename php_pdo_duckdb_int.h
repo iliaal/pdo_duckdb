@@ -148,6 +148,7 @@ typedef struct {
 	idx_t cur;					/* current row within the chunk (valid after a fetch) */
 	idx_t col_count;			/* cached result column count */
 	duckdb_type *col_types;		/* cached result column type ids */
+	uint8_t *col_native_classes; /* lazy per-result native type classification */
 	duckdb_logical_type *col_logical_types; /* cached result logical types */
 	pdo_duckdb_nested_render_type **col_nested_renderers; /* immutable type/name
 									 * descriptors for direct nested rendering */
