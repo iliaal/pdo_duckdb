@@ -78,6 +78,30 @@ foreach ($specs as [$w, $s]) {
     }
 }
 echo "sweep_cases=$cases sweep_bad=$bad\n";
+
+// Add another container kind for each cached width and a wide-decimal
+// fallback. Check every row and alternate distinct signed magnitudes so a
+// reused width/scale or value cannot pass by formatting one repeated value.
+foreach (['4,4', '9,2', '18,0', '38,10'] as $meta) {
+    $expr = match ($meta) {
+        '4,4' => "CASE i WHEN 0 THEN '-0.0123' WHEN 1 THEN '0' ELSE '0.0007' END",
+        '9,2' => "CASE i WHEN 0 THEN '-0.12' WHEN 1 THEN '12.30' ELSE '0' END",
+        '18,0' => "CASE i WHEN 0 THEN '-123456789012345678' WHEN 1 THEN '0' ELSE '43' END",
+        default => "CASE i WHEN 0 THEN '-123456789012345678901.1234567890' WHEN 1 THEN '0' ELSE '12.30' END",
+    };
+    $rows = $db->query(
+        "WITH amounts AS (SELECT i, CAST($expr AS DECIMAL($meta)) AS v FROM range(3) t(i)),"
+        . " cells AS (SELECT i, [v, NULL]::DECIMAL($meta)[2] AS a, MAP(['amount'], [v]) AS m FROM amounts)"
+        . " SELECT a, a::VARCHAR AS wa, m, m::VARCHAR AS wm FROM cells ORDER BY i"
+    )->fetchAll(PDO::FETCH_ASSOC);
+    $good = 0;
+    foreach ($rows as $row) {
+        if ($row['a'] === $row['wa'] && $row['m'] === $row['wm']) {
+            $good++;
+        }
+    }
+    echo "$meta array/map: $good of ", count($rows), "\n";
+}
 ?>
 --EXPECT--
 ok   .5
@@ -92,3 +116,7 @@ ok   -0.05
 ok   9.9
 ok   0
 sweep_cases=240 sweep_bad=0
+4,4 array/map: 3 of 3
+9,2 array/map: 3 of 3
+18,0 array/map: 3 of 3
+38,10 array/map: 3 of 3
