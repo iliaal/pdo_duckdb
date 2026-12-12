@@ -71,6 +71,29 @@ $want = ['type'=>'JSON','value'=>[
  ['type'=>'number','value'=>'NaN'],['type'=>'number','value'=>'Infinity'],['type'=>'number','value'=>'-Infinity']]];
 if ($got !== $want) throw new Exception(var_export($got, true));
 echo "engine-generated non-finite JSON OK\n";
+// The JSON alias belongs to the current result, not the prepared statement.
+$db->exec("CREATE TABLE alias_probe AS SELECT i AS seq, '1'::VARCHAR AS value FROM range(4) AS r(i)");
+$probe = $db->prepare('SELECT value, [1] AS items FROM alias_probe ORDER BY seq');
+$probe->execute();
+if ($probe->fetchAll(PDO::FETCH_COLUMN) !== ['1', '1', '1', '1']) {
+    throw new Exception('VARCHAR classification changed a scalar');
+}
+$probe->closeCursor();
+$db->exec("CREATE OR REPLACE TABLE alias_probe AS SELECT i AS seq, '1'::JSON AS value FROM range(4) AS r(i)");
+$probe->execute();
+$expected = ['type'=>'JSON','value'=>['type'=>'number','value'=>'1']];
+if (json_column($probe) !== $expected) throw new Exception('Lost the alias on re-execution');
+$db->setAttribute(PDO::ATTR_STRINGIFY_FETCHES, true);
+if ($probe->fetchColumn() !== '1') throw new Exception('Cached JSON bypassed stringify');
+$db->setAttribute(PDO::ATTR_STRINGIFY_FETCHES, false);
+if (json_column($probe) !== $expected) throw new Exception('Cached JSON did not resume');
+$probe->bindColumn(1, $bound, PDO::PARAM_STR);
+$row = $probe->fetch(PDO::FETCH_NUM);
+if ($row === false || $row[0] !== '1' || $bound !== '1' || !$row[1] instanceof stdClass
+    || $row[1]->type !== 'INTEGER[]' || $row[1]->value !== [1]) {
+    throw new Exception('Cached JSON bypassed a late scalar binding');
+}
+echo "JSON alias and late fetch options OK\n";
 ?>
 --EXPECT--
 lossless JSON object OK
@@ -79,3 +102,4 @@ JSON null distinction OK
 544 non-finite JSON spellings preserved OK
 invalid JSON tokens rejected OK
 engine-generated non-finite JSON OK
+JSON alias and late fetch options OK

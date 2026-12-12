@@ -536,6 +536,10 @@ static void pdo_duckdb_stmt_reset_result(pdo_duckdb_stmt *S)
 	pdo_duckdb_stmt_clear_converted_row(S, true);
 	S->has_canonical_cols = false;
 	S->has_varchar_cols = false;
+	if (S->col_native_classes) {
+		efree(S->col_native_classes);
+		S->col_native_classes = NULL;
+	}
 	if (S->variant_cols) {
 		efree(S->variant_cols);
 		S->variant_cols = NULL;
@@ -2811,6 +2815,12 @@ static bool pdo_duckdb_stmt_column_has_scalar_binding(pdo_stmt_t *stmt, idx_t co
 	return false;
 }
 
+enum {
+	PDO_DUCKDB_NATIVE_UNKNOWN = 0,
+	PDO_DUCKDB_NATIVE_SCALAR,
+	PDO_DUCKDB_NATIVE_STRUCTURED,
+};
+
 static int pdo_duckdb_stmt_fetched_row(pdo_stmt_t *stmt)
 {
 	pdo_duckdb_stmt *S = (pdo_duckdb_stmt *)stmt->driver_data;
@@ -2828,13 +2838,25 @@ static int pdo_duckdb_stmt_fetched_row(pdo_stmt_t *stmt)
 	/* Scalar columns are converted lazily by get_col(), except that native
 	 * mode must also consider VARCHAR columns for the JSON type alias. */
 	idx_t eager_count = (S->has_canonical_cols || (S->row_native && S->has_varchar_cols)) ? S->col_count : 0;
+	if (S->row_native && eager_count && !S->col_native_classes) {
+		S->col_native_classes = ecalloc(S->col_count, sizeof(*S->col_native_classes));
+	}
 	for (idx_t c = 0; c < eager_count; c++) {
 		if (PDO_DUCKDB_HAS_OOM()) goto failed;
 		bool canonical = pdo_duckdb_type_needs_canonical_row(S->col_types[c]);
 		bool native = false;
-		if (S->row_native && !pdo_duckdb_stmt_column_has_scalar_binding(stmt, c)
-				&& pdo_duckdb_value_is_structured(S->col_logical_types[c], &native, &error) == FAILURE) {
-			goto failed;
+		if (S->row_native && S->col_native_classes[c] != PDO_DUCKDB_NATIVE_SCALAR
+				&& !pdo_duckdb_stmt_column_has_scalar_binding(stmt, c)) {
+			if (S->col_native_classes[c] == PDO_DUCKDB_NATIVE_UNKNOWN) {
+				/* Inspect the type only at its first native, unbound fetch.
+				 * Binding and stringify options can still change between rows. */
+				if (pdo_duckdb_value_is_structured(S->col_logical_types[c], &native, &error) == FAILURE) {
+					goto failed;
+				}
+				S->col_native_classes[c] = native ? PDO_DUCKDB_NATIVE_STRUCTURED : PDO_DUCKDB_NATIVE_SCALAR;
+			} else {
+				native = true;
+			}
 		}
 		if (!canonical && !native) {
 			continue;
