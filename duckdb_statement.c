@@ -1178,9 +1178,12 @@ static duckdb_value pdo_duckdb_decimal_value(duckdb_logical_type lt, void *data,
 	return duckdb_create_decimal(d);
 }
 
-static zend_string *pdo_duckdb_decimal_digits_to_string(const char *digits, size_t len, bool neg, uint8_t width, uint8_t scale)
+/* Up to 39 magnitude digits, a sign, decimal point and leading zero. */
+#define PDO_DUCKDB_DECIMAL_TEXT_CAP 43
+
+static zend_always_inline size_t pdo_duckdb_write_decimal_digits(char *out, const char *digits, size_t len,
+		bool neg, uint8_t width, uint8_t scale)
 {
-	char out[43];
 	size_t pos = 0, int_len;
 
 	if (neg) {
@@ -1189,7 +1192,7 @@ static zend_string *pdo_duckdb_decimal_digits_to_string(const char *digits, size
 
 	if (scale == 0) {
 		memcpy(out + pos, digits, len);
-		return zend_string_init(out, pos + len, 0);
+		return pos + len;
 	}
 
 	if (len <= scale) {
@@ -1199,14 +1202,14 @@ static zend_string *pdo_duckdb_decimal_digits_to_string(const char *digits, size
 		if (width > scale) {
 			out[pos++] = '0';
 		}
-		if (pos + 1 + zeros + len > sizeof(out)) {
-			return zend_string_init("", 0, 0);
+		if (pos + 1 + zeros + len > PDO_DUCKDB_DECIMAL_TEXT_CAP) {
+			return 0;
 		}
 		out[pos++] = '.';
 		memset(out + pos, '0', zeros);
 		pos += zeros;
 		memcpy(out + pos, digits, len);
-		return zend_string_init(out, pos + len, 0);
+		return pos + len;
 	}
 
 	int_len = len - scale;
@@ -1214,7 +1217,15 @@ static zend_string *pdo_duckdb_decimal_digits_to_string(const char *digits, size
 	pos += int_len;
 	out[pos++] = '.';
 	memcpy(out + pos, digits + int_len, scale);
-	return zend_string_init(out, pos + scale, 0);
+	return pos + scale;
+}
+
+static zend_string *pdo_duckdb_decimal_digits_to_string(const char *digits, size_t len, bool neg, uint8_t width, uint8_t scale)
+{
+	char out[PDO_DUCKDB_DECIMAL_TEXT_CAP];
+	size_t written = pdo_duckdb_write_decimal_digits(out, digits, len, neg, width, scale);
+
+	return zend_string_init(out, written, 0);
 }
 
 static zend_string *pdo_duckdb_decimal_to_string(duckdb_decimal d)
@@ -1913,12 +1924,15 @@ static bool pdo_duckdb_struct_name_is_fast_safe(const char *name)
 	return true;
 }
 
-static bool pdo_duckdb_decimal_type_fast_safe(duckdb_logical_type lt)
+static bool pdo_duckdb_cache_nested_decimal_type(pdo_duckdb_nested_render_type *type, duckdb_logical_type lt)
 {
-	if (!pdo_duckdb_decimal_meta_ok(duckdb_decimal_width(lt), duckdb_decimal_scale(lt))) {
+	type->decimal_width = duckdb_decimal_width(lt);
+	type->decimal_scale = duckdb_decimal_scale(lt);
+	if (!pdo_duckdb_decimal_meta_ok(type->decimal_width, type->decimal_scale)) {
 		return false;
 	}
-	switch (duckdb_decimal_internal_type(lt)) {
+	type->decimal_internal = duckdb_decimal_internal_type(lt);
+	switch (type->decimal_internal) {
 		case DUCKDB_TYPE_SMALLINT:
 		case DUCKDB_TYPE_INTEGER:
 		case DUCKDB_TYPE_BIGINT:
@@ -2114,7 +2128,7 @@ static pdo_duckdb_nested_render_type *pdo_duckdb_nested_render_type_build(
 		case DUCKDB_TYPE_UUID:
 			return type;
 		case DUCKDB_TYPE_DECIMAL:
-			if (pdo_duckdb_decimal_type_fast_safe(lt)) {
+			if (pdo_duckdb_cache_nested_decimal_type(type, lt)) {
 				return type;
 			}
 			break;
@@ -2277,6 +2291,27 @@ static bool pdo_duckdb_fast_nested_cell_to_smart_str(duckdb_vector vec, idx_t ro
 				member_vec, row, type->children[tag], out,
 				escape_varchar && pdd_bridge_union_members_quoted()
 					&& !pdo_duckdb_nested_render_type_is_container(type->children[tag]));
+		}
+		case DUCKDB_TYPE_DECIMAL: {
+			int64_t value;
+			char digits[20];
+			char buf[PDO_DUCKDB_DECIMAL_TEXT_CAP];
+			size_t len;
+
+			switch (type->decimal_internal) {
+				case DUCKDB_TYPE_SMALLINT: value = ((int16_t *)data)[row]; break;
+				case DUCKDB_TYPE_INTEGER: value = ((int32_t *)data)[row]; break;
+				case DUCKDB_TYPE_BIGINT: value = ((int64_t *)data)[row]; break;
+				default:
+					/* Wide decimals retain the existing 128-bit renderer. */
+					return pdo_duckdb_smart_append_fast_scalar(
+						type->type, type->logical_type, data, row, out, escape_varchar);
+			}
+			len = pdo_duckdb_format_u64(pdo_duckdb_abs_i64(value), digits);
+			len = pdo_duckdb_write_decimal_digits(buf, digits, len, value < 0,
+				type->decimal_width, type->decimal_scale);
+			pdo_duckdb_smart_appendl(out, buf, len);
+			return true;
 		}
 		default:
 			return pdo_duckdb_smart_append_fast_scalar(

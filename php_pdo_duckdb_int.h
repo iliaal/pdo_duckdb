@@ -96,6 +96,10 @@ typedef struct _pdo_duckdb_nested_render_type {
 	duckdb_type type;
 	duckdb_logical_type logical_type;
 	bool owns_logical_type;
+	/* Validated DECIMAL metadata for the statement's direct string renderer. */
+	uint8_t decimal_width;
+	uint8_t decimal_scale;
+	duckdb_type decimal_internal;
 	idx_t child_count;
 	struct _pdo_duckdb_nested_render_type **children;
 	char **child_names;

@@ -42,6 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   2.0.1), `fetchAll()` for 65,536 rows with 16 numeric/Boolean columns took
   24.36 ms before and 15.21 ms after with native structures enabled, or
   16.86 ms before and 15.26 ms after in default mode. Returned values are unchanged.
+- Append nested `DECIMAL` values backed by 16-, 32-, or 64-bit integers
+  directly in the fast string renderer, using cached precision and scale.
+  On AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1), executing
+  and fetching 32,768 invoice rows with four decimal fields in a struct
+  took 11.07 ms instead of 13.90 ms with identical strings.
 - Faster fetching of top-level `BIT` columns, especially longer bit strings.
   The returned strings are unchanged.
 - `PDO::quote()` copies strings over 64 bytes in runs between quotes:
