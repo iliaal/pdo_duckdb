@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Write clock digits directly when fetching top-level month-free INTERVAL
   strings. On Linux x86-64, fetching 65,536 rows with two elapsed-duration
   columns went from 11.94 ms to 7.76 ms with identical strings.
+- Fetch LIST and ARRAY values with scalar elements faster as strings. 65,536
+  rows of a 10-element BIGINT list fetched in 25.56 ms instead of 30.80 ms
+  (median of 41 runs, Linux x86-64, Intel Xeon 2.10GHz); strings unchanged.
 - Fetch top-level `DATE`, `TIMESTAMP`, and `TIMESTAMPTZ` values faster when
   their finite years are 1 through 9999. On Linux x86-64, fetching 65,536
   order rows with two date columns and one timestamp took 21.33 ms instead

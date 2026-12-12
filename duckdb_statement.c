@@ -2141,6 +2141,32 @@ static bool pdo_duckdb_nested_render_type_is_container(const pdo_duckdb_nested_r
 	}
 }
 
+/* Renders count leaf cells of a scalar child vector, looking up its validity
+ * mask and data once instead of once per element. */
+static bool pdo_duckdb_fast_nested_leaves_to_smart_str(duckdb_vector child, idx_t start,
+		idx_t count, const pdo_duckdb_nested_render_type *type, smart_str *out, bool escape_varchar)
+{
+	uint64_t *validity = duckdb_vector_get_validity(child);
+	void *data = duckdb_vector_get_data(child);
+	idx_t i;
+
+	for (i = 0; i < count; i++) {
+		idx_t row = start + i;
+
+		if (PDO_DUCKDB_HAS_OOM()) return false;
+		if (i) {
+			pdo_duckdb_smart_appends(out, ", ");
+		}
+		if (validity && !duckdb_validity_row_is_valid(validity, row)) {
+			pdo_duckdb_smart_appends(out, "NULL");
+		} else if (!pdo_duckdb_smart_append_fast_scalar(
+				type->type, type->logical_type, data, row, out, escape_varchar)) {
+			return false;
+		}
+	}
+	return true;
+}
+
 static bool pdo_duckdb_fast_nested_cell_to_smart_str(duckdb_vector vec, idx_t row,
 		const pdo_duckdb_nested_render_type *type, smart_str *out, bool escape_varchar)
 {
@@ -2168,6 +2194,14 @@ static bool pdo_duckdb_fast_nested_cell_to_smart_str(duckdb_vector vec, idx_t ro
 			}
 
 			pdo_duckdb_smart_appendc(out, '[');
+			if (!pdo_duckdb_nested_render_type_is_container(type->children[0])) {
+				if (!pdo_duckdb_fast_nested_leaves_to_smart_str(
+						child, e.offset, e.length, type->children[0], out, true)) {
+					return false;
+				}
+				pdo_duckdb_smart_appendc(out, ']');
+				return true;
+			}
 			for (i = 0; i < e.length; i++) {
 				if (i) {
 					pdo_duckdb_smart_appends(out, ", ");
@@ -2197,6 +2231,14 @@ static bool pdo_duckdb_fast_nested_cell_to_smart_str(duckdb_vector vec, idx_t ro
 
 			base = row * n;
 			pdo_duckdb_smart_appendc(out, '[');
+			if (!pdo_duckdb_nested_render_type_is_container(type->children[0])) {
+				if (!pdo_duckdb_fast_nested_leaves_to_smart_str(
+						child, base, n, type->children[0], out, escape_children)) {
+					return false;
+				}
+				pdo_duckdb_smart_appendc(out, ']');
+				return true;
+			}
 			for (i = 0; i < n; i++) {
 				if (i) {
 					pdo_duckdb_smart_appends(out, ", ");
