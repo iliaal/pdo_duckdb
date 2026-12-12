@@ -1848,9 +1848,7 @@ static bool pdo_duckdb_smart_append_fast_scalar(duckdb_type tid, duckdb_logical_
 		case DUCKDB_TYPE_HUGEINT:
 		case DUCKDB_TYPE_UHUGEINT:
 		case DUCKDB_TYPE_DECIMAL:
-		case DUCKDB_TYPE_DATE:
 		case DUCKDB_TYPE_TIMESTAMP:
-		case DUCKDB_TYPE_TIME:
 			ZVAL_UNDEF(&tmp);
 			if (!pdo_duckdb_fast_col_to_string(tid, lt, data, row, &tmp)) {
 				return false;
@@ -1859,14 +1857,32 @@ static bool pdo_duckdb_smart_append_fast_scalar(duckdb_type tid, duckdb_logical_
 				zval_ptr_dtor(&tmp);
 				return false;
 			}
-			if (escape_varchar && (tid == DUCKDB_TYPE_DATE || tid == DUCKDB_TYPE_TIMESTAMP
-					|| tid == DUCKDB_TYPE_TIME)) {
+			if (escape_varchar && tid == DUCKDB_TYPE_TIMESTAMP) {
 				pdo_duckdb_smart_append_escaped_varchar(out, Z_STRVAL(tmp), Z_STRLEN(tmp));
 			} else {
 				pdo_duckdb_smart_appendl(out, Z_STRVAL(tmp), Z_STRLEN(tmp));
 			}
 			zval_ptr_dtor(&tmp);
 			return true;
+		case DUCKDB_TYPE_DATE:
+		case DUCKDB_TYPE_TIME: {
+			char buf[32];
+			size_t len;
+
+			if (tid == DUCKDB_TYPE_DATE) {
+				if (!pdo_duckdb_format_date_part(((duckdb_date *)data)[row], buf, &len)) {
+					return false;
+				}
+			} else {
+				len = pdo_duckdb_format_time_part(duckdb_from_time(((duckdb_time *)data)[row]), buf);
+			}
+			if (escape_varchar) {
+				pdo_duckdb_smart_append_escaped_varchar(out, buf, len);
+			} else {
+				pdo_duckdb_smart_appendl(out, buf, len);
+			}
+			return true;
+		}
 		case DUCKDB_TYPE_UUID: {
 			char uuid[36];
 

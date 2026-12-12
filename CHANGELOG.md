@@ -51,6 +51,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unescaped spans in bounded runs. On Linux x86-64 (AMD EPYC 9V74, PHP 8.4.28,
   DuckDB 2.0.1), executing and fetching 10,000 shipment-label lists took
   2.96 ms instead of 3.47 ms. Returned strings are unchanged.
+- Avoid temporary PHP strings for `DATE` and `TIME` leaves in the fast
+  nested string renderer. On AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28,
+  DuckDB 2.0.1), querying and fetching 16,384 schedule rows with two
+  seven-element lists took 12.17 ms instead of 14.42 ms in default mode.
+  The returned strings are unchanged.
 - Faster fetching of top-level `HUGEINT`, `UHUGEINT`, and `DECIMAL` values
   whose unscaled magnitude exceeds 64 bits. Returned strings are unchanged.
 - Format top-level `UBIGINT` values directly and avoid temporary PHP strings
