@@ -17,13 +17,6 @@ try {
 ?>
 --FILE--
 <?php
-function free_port(): int {
-    $s = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
-    $port = (int) substr(strrchr(stream_socket_get_name($s, false), ':'), 1);
-    fclose($s);
-    return $port;
-}
-
 function listening(int $port): bool {
     $c = @stream_socket_client("tcp://127.0.0.1:$port", $errno, $errstr, 2);
     if ($c) {
@@ -41,9 +34,19 @@ $db->exec('LOAD httpfs; LOAD quack');
 
 // quack_server_list() has no defined order (the tested builds list newest
 // first), so plain listeners go on both sides of the NUL-embedded one.
-$ports = ['first plain' => free_port(), 'NUL-embedded' => free_port(), 'last plain' => free_port()];
+$ports = $reservations = [];
+foreach (['first plain', 'NUL-embedded', 'last plain'] as $label) {
+    $socket = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
+    if (!$socket) {
+        throw new RuntimeException("Cannot reserve loopback port: $errstr");
+    }
+    $reservations[$label] = $socket;
+    $ports[$label] = (int) substr(strrchr(stream_socket_get_name($socket, false), ':'), 1);
+}
+echo 'distinct ports: ', count(array_unique($ports)), "\n";
 foreach ($ports as $label => $port) {
     $uri = "'quack:127.0.0.1:$port'" . ($label === 'NUL-embedded' ? " || chr(0) || 'x'" : '');
+    fclose($reservations[$label]);
     $db->query("CALL quack_serve($uri, token='tttt', disable_ssl=true)")->fetchAll();
 }
 foreach ($ports as $label => $port) {
@@ -63,6 +66,7 @@ foreach ($ports as $label => $port) {
 }
 ?>
 --EXPECT--
+distinct ports: 3
 first plain before: listening
 NUL-embedded before: listening
 last plain before: listening

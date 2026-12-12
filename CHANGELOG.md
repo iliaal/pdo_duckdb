@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed an intermittent failure in test 136 by reserving three distinct
+  loopback ports before starting the Quack listeners.
 - Fixed source builds through PIE 1.6 or newer failing with "Unable to stage
   the DuckDB shared library" when PHP was built with a multiarch
   `--with-libdir` (such as `lib/x86_64-linux-gnu`) and libduckdb sits in the
