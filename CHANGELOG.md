@@ -56,6 +56,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   On AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1), executing
   and fetching 32,768 invoice rows with four decimal fields in a struct
   took 11.07 ms instead of 13.90 ms with identical strings.
+- Cache key and value vector access per MAP with at least two entries and
+  two scalar, non-DECIMAL child types in the fast string renderer. On AMD
+  EPYC 9V74 Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1), querying and fetching
+  16,384 stored service-metric maps with 12 entries each took 10.10 ms
+  instead of 12.62 ms, with identical strings.
 - Faster fetching of top-level `BIT` columns, especially longer bit strings.
   The returned strings are unchanged.
 - `PDO::quote()` copies strings over 64 bytes in runs between quotes:

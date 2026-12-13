@@ -2204,6 +2204,51 @@ static bool pdo_duckdb_fast_nested_leaves_to_smart_str(duckdb_vector child, idx_
 	return true;
 }
 
+/* Cached vector views are only used for scalar MAP children rendered by the
+ * generic scalar writer; DECIMAL has its own cached type formatting path. */
+static bool pdo_duckdb_fast_nested_map_leaf_type(const pdo_duckdb_nested_render_type *type)
+{
+	return type->type != DUCKDB_TYPE_DECIMAL && !pdo_duckdb_nested_render_type_is_container(type);
+}
+
+static zend_always_inline bool pdo_duckdb_fast_nested_map_leaf(
+		const pdo_duckdb_nested_render_type *type, void *data, uint64_t *validity, idx_t row, smart_str *out)
+{
+	if (PDO_DUCKDB_HAS_OOM()) return false;
+
+	if (validity && !duckdb_validity_row_is_valid(validity, row)) {
+		pdo_duckdb_smart_appends(out, "NULL");
+		return true;
+	}
+	return pdo_duckdb_smart_append_fast_scalar(type->type, type->logical_type, data, row, out, true);
+}
+
+static bool pdo_duckdb_fast_nested_map_leaves(duckdb_vector kvec, duckdb_vector vvec,
+		duckdb_list_entry e, const pdo_duckdb_nested_render_type *type, smart_str *out)
+{
+	uint64_t *kvalidity = duckdb_vector_get_validity(kvec);
+	uint64_t *vvalidity = duckdb_vector_get_validity(vvec);
+	void *kdata = duckdb_vector_get_data(kvec);
+	void *vdata = duckdb_vector_get_data(vvec);
+	idx_t i;
+
+	for (i = 0; i < e.length; i++) {
+		idx_t row = e.offset + i;
+
+		if (i) {
+			pdo_duckdb_smart_appends(out, ", ");
+		}
+		if (!pdo_duckdb_fast_nested_map_leaf(type->children[0], kdata, kvalidity, row, out)) {
+			return false;
+		}
+		pdo_duckdb_smart_appendc(out, '=');
+		if (!pdo_duckdb_fast_nested_map_leaf(type->children[1], vdata, vvalidity, row, out)) {
+			return false;
+		}
+	}
+	return true;
+}
+
 static bool pdo_duckdb_fast_nested_cell_to_smart_str(duckdb_vector vec, idx_t row,
 		const pdo_duckdb_nested_render_type *type, smart_str *out, bool escape_varchar)
 {
@@ -2324,6 +2369,15 @@ static bool pdo_duckdb_fast_nested_cell_to_smart_str(duckdb_vector vec, idx_t ro
 			vvec = duckdb_struct_vector_get_child(entries, 1);
 
 			pdo_duckdb_smart_appendc(out, '{');
+			if (e.length > 1
+					&& pdo_duckdb_fast_nested_map_leaf_type(type->children[0])
+					&& pdo_duckdb_fast_nested_map_leaf_type(type->children[1])) {
+				if (!pdo_duckdb_fast_nested_map_leaves(kvec, vvec, e, type, out)) {
+					return false;
+				}
+				pdo_duckdb_smart_appendc(out, '}');
+				return true;
+			}
 			for (i = 0; i < e.length; i++) {
 				if (i) {
 					pdo_duckdb_smart_appends(out, ", ");
