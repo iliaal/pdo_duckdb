@@ -2178,6 +2178,30 @@ static bool pdo_duckdb_nested_render_type_is_container(const pdo_duckdb_nested_r
 	}
 }
 
+static bool pdo_duckdb_smart_append_nested_decimal(const pdo_duckdb_nested_render_type *type,
+		void *data, idx_t row, smart_str *out)
+{
+	int64_t value;
+	char digits[20];
+	char buf[PDO_DUCKDB_DECIMAL_TEXT_CAP];
+	size_t len;
+
+	switch (type->decimal_internal) {
+		case DUCKDB_TYPE_SMALLINT: value = ((int16_t *)data)[row]; break;
+		case DUCKDB_TYPE_INTEGER: value = ((int32_t *)data)[row]; break;
+		case DUCKDB_TYPE_BIGINT: value = ((int64_t *)data)[row]; break;
+		default:
+			/* Wide decimals retain the existing 128-bit renderer. */
+			return pdo_duckdb_smart_append_fast_scalar(
+				type->type, type->logical_type, data, row, out, false);
+	}
+	len = pdo_duckdb_format_u64(pdo_duckdb_abs_i64(value), digits);
+	len = pdo_duckdb_write_decimal_digits(buf, digits, len, value < 0,
+		type->decimal_width, type->decimal_scale);
+	pdo_duckdb_smart_appendl(out, buf, len);
+	return true;
+}
+
 /* Renders count leaf cells of a scalar child vector, looking up its validity
  * mask and data once instead of once per element. */
 static bool pdo_duckdb_fast_nested_leaves_to_smart_str(duckdb_vector child, idx_t start,
@@ -2196,6 +2220,8 @@ static bool pdo_duckdb_fast_nested_leaves_to_smart_str(duckdb_vector child, idx_
 		}
 		if (validity && !duckdb_validity_row_is_valid(validity, row)) {
 			pdo_duckdb_smart_appends(out, "NULL");
+		} else if (type->type == DUCKDB_TYPE_DECIMAL) {
+			if (!pdo_duckdb_smart_append_nested_decimal(type, data, row, out)) return false;
 		} else if (!pdo_duckdb_smart_append_fast_scalar(
 				type->type, type->logical_type, data, row, out, escape_varchar)) {
 			return false;
@@ -2411,27 +2437,8 @@ static bool pdo_duckdb_fast_nested_cell_to_smart_str(duckdb_vector vec, idx_t ro
 				escape_varchar && pdd_bridge_union_members_quoted()
 					&& !pdo_duckdb_nested_render_type_is_container(type->children[tag]));
 		}
-		case DUCKDB_TYPE_DECIMAL: {
-			int64_t value;
-			char digits[20];
-			char buf[PDO_DUCKDB_DECIMAL_TEXT_CAP];
-			size_t len;
-
-			switch (type->decimal_internal) {
-				case DUCKDB_TYPE_SMALLINT: value = ((int16_t *)data)[row]; break;
-				case DUCKDB_TYPE_INTEGER: value = ((int32_t *)data)[row]; break;
-				case DUCKDB_TYPE_BIGINT: value = ((int64_t *)data)[row]; break;
-				default:
-					/* Wide decimals retain the existing 128-bit renderer. */
-					return pdo_duckdb_smart_append_fast_scalar(
-						type->type, type->logical_type, data, row, out, escape_varchar);
-			}
-			len = pdo_duckdb_format_u64(pdo_duckdb_abs_i64(value), digits);
-			len = pdo_duckdb_write_decimal_digits(buf, digits, len, value < 0,
-				type->decimal_width, type->decimal_scale);
-			pdo_duckdb_smart_appendl(out, buf, len);
-			return true;
-		}
+		case DUCKDB_TYPE_DECIMAL:
+			return pdo_duckdb_smart_append_nested_decimal(type, data, row, out);
 		default:
 			return pdo_duckdb_smart_append_fast_scalar(
 				type->type, type->logical_type, data, row, out, escape_varchar);
