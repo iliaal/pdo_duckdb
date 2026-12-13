@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   On Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1), querying and fetching 65,536
   shift rows with two `TIMETZ` columns took 15.05 ms instead of 18.29 ms,
   with identical rows.
+- Fast string rendering of LIST and ARRAY values with 16-, 32-, or 64-bit
+  DECIMAL elements reuses cached width and scale without allocating a PHP
+  string for each cell. Querying and fetching 16,384 invoice rows with
+  twelve nullable DECIMAL values per list took 6.94 ms instead of 10.49 ms
+  on AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1). Strings are
+  unchanged.
 - Write clock digits directly when fetching top-level month-free INTERVAL
   strings. On Linux x86-64, fetching 65,536 rows with two elapsed-duration
   columns went from 11.94 ms to 7.76 ms with identical strings.
