@@ -1232,7 +1232,7 @@ static zend_string *pdo_duckdb_decimal_digits_to_string(const char *digits, size
 	return zend_string_init(out, written, 0);
 }
 
-static zend_string *pdo_duckdb_decimal_to_string(duckdb_decimal d)
+static size_t pdo_duckdb_write_wide_decimal(char *out, duckdb_decimal d)
 {
 	char digits[40];
 	uint64_t upper = (uint64_t)d.value.upper;
@@ -1247,7 +1247,15 @@ static zend_string *pdo_duckdb_decimal_to_string(duckdb_decimal d)
 	}
 
 	len = pdo_duckdb_format_u128(upper, lower, digits);
-	return pdo_duckdb_decimal_digits_to_string(digits, len, neg, d.width, d.scale);
+	return pdo_duckdb_write_decimal_digits(out, digits, len, neg, d.width, d.scale);
+}
+
+static zend_string *pdo_duckdb_decimal_to_string(duckdb_decimal d)
+{
+	char out[PDO_DUCKDB_DECIMAL_TEXT_CAP];
+	size_t len = pdo_duckdb_write_wide_decimal(out, d);
+
+	return zend_string_init(out, len, 0);
 }
 
 static size_t pdo_duckdb_append_fraction(char *buf, size_t len, int64_t fraction, int width)
@@ -2190,10 +2198,18 @@ static bool pdo_duckdb_smart_append_nested_decimal(const pdo_duckdb_nested_rende
 		case DUCKDB_TYPE_SMALLINT: value = ((int16_t *)data)[row]; break;
 		case DUCKDB_TYPE_INTEGER: value = ((int32_t *)data)[row]; break;
 		case DUCKDB_TYPE_BIGINT: value = ((int64_t *)data)[row]; break;
+		case DUCKDB_TYPE_HUGEINT: {
+			duckdb_decimal d = {
+				.width = type->decimal_width,
+				.scale = type->decimal_scale,
+				.value = ((duckdb_hugeint *)data)[row],
+			};
+			len = pdo_duckdb_write_wide_decimal(buf, d);
+			pdo_duckdb_smart_appendl(out, buf, len);
+			return true;
+		}
 		default:
-			/* Wide decimals retain the existing 128-bit renderer. */
-			return pdo_duckdb_smart_append_fast_scalar(
-				type->type, type->logical_type, data, row, out, false);
+			return false;
 	}
 	len = pdo_duckdb_format_u64(pdo_duckdb_abs_i64(value), digits);
 	len = pdo_duckdb_write_decimal_digits(buf, digits, len, value < 0,

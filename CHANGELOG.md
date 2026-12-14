@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   twelve nullable DECIMAL values per list took 6.94 ms instead of 10.49 ms
   on AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1). Strings are
   unchanged.
+- In the nested string renderer, 128-bit DECIMAL elements now use cached
+  width and scale and append without allocating a temporary PHP string.
+  Querying and fetching 8,192 invoice rows with twelve nullable
+  DECIMAL(38,6) values per list took 7.84 ms instead of 10.88 ms on AMD
+  EPYC 9V74 Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1). Strings are unchanged.
 - Write clock digits directly when fetching top-level month-free INTERVAL
   strings. On Linux x86-64, fetching 65,536 rows with two elapsed-duration
   columns went from 11.94 ms to 7.76 ms with identical strings.
