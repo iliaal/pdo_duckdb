@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Write clock digits directly when fetching top-level month-free INTERVAL
   strings. On Linux x86-64, fetching 65,536 rows with two elapsed-duration
   columns went from 11.94 ms to 7.76 ms with identical strings.
+- Native structured fetches read flat FLOAT and DOUBLE elements directly
+  when converting LIST and fixed ARRAY values. Querying and fetching 8,192
+  telemetry rows with a six-element FLOAT list and a six-element DOUBLE
+  array took 114.93 ms instead of 149.58 ms on AMD EPYC 9V74 Linux x86-64
+  (PHP 8.4.28, DuckDB 2.0.1). Values are unchanged.
 - Fetch LIST and ARRAY values with scalar elements faster as strings. 65,536
   rows of a 10-element BIGINT list fetched in 25.56 ms instead of 30.80 ms
   (median of 41 runs, Linux x86-64, Intel Xeon 2.10GHz); strings unchanged.

@@ -560,6 +560,27 @@ static zend_result pdo_duckdb_value_native_impl(pdo_duckdb_value_context *contex
 		}
 		if (pdo_duckdb_value_count(context, count) == FAILURE) return FAILURE;
 		array_init_size(out, (uint32_t)count);
+		if (type != DUCKDB_TYPE_MAP && count && child) {
+			const void *data;
+			duckdb_type leaf_type = pdd_bridge_value_flat_floating_data(child, &data);
+			if (leaf_type != DUCKDB_TYPE_INVALID) {
+				if (pdo_duckdb_value_depth(context, depth + 1) == FAILURE) return FAILURE;
+				uint64_t *child_validity = duckdb_vector_get_validity(child);
+				for (idx_t i = 0; i < count; i++) {
+					idx_t index = offset + i;
+					if (child_validity && !duckdb_validity_row_is_valid(child_validity, index)) {
+						ZVAL_NULL(&frame->item);
+					} else {
+						double value = leaf_type == DUCKDB_TYPE_FLOAT
+							? (double)((const float *)data)[index] : ((const double *)data)[index];
+						ZVAL_DOUBLE(&frame->item, value);
+					}
+					pdo_duckdb_value_append(out, &frame->item);
+					if (pdo_duckdb_value_has_oom()) return FAILURE;
+				}
+				return SUCCESS;
+			}
+		}
 		for (idx_t i = 0; i < count; i++) {
 			if (type == DUCKDB_TYPE_MAP) {
 				if (pdo_duckdb_value_native_at(context, duckdb_struct_vector_get_child(child, 0), offset + i,

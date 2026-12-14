@@ -506,6 +506,19 @@ bool pdd_bridge_value_flat_integer(duckdb_vector vector, idx_t row, int64_t *out
     }
 }
 
+duckdb_type pdd_bridge_value_flat_floating_data(duckdb_vector vector, const void **out) {
+    *out = nullptr;
+    const auto &v = *reinterpret_cast<const duckdb::Vector *>(vector);
+    if (v.GetVectorType() != duckdb::VectorType::FLAT_VECTOR) return DUCKDB_TYPE_INVALID;
+    using duckdb::FlatVector;
+    using duckdb::LogicalTypeId;
+    switch (v.GetType().id()) {
+        case LogicalTypeId::FLOAT:  *out = FlatVector::GetData<float>(v); return DUCKDB_TYPE_FLOAT;
+        case LogicalTypeId::DOUBLE: *out = FlatVector::GetData<double>(v); return DUCKDB_TYPE_DOUBLE;
+        default: return DUCKDB_TYPE_INVALID;
+    }
+}
+
 pdd_bridge_status pdd_bridge_value_from_vector(duckdb_vector vector, idx_t row, idx_t row_count,
                                                pdd_bridge_value **out, pdd_bridge_error *error) {
     if (out) { *out = nullptr; }
