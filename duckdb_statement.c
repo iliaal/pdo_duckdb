@@ -919,13 +919,28 @@ static duckdb_value pdo_duckdb_enum_value(duckdb_logical_type lt, void *data, id
 
 static size_t pdo_duckdb_format_u64(uint64_t value, char *out)
 {
+	static const char digit_pairs[] =
+	"0001020304050607080910111213141516171819"
+	"2021222324252627282930313233343536373839"
+	"4041424344454647484950515253545556575859"
+	"6061626364656667686970717273747576777879"
+	"8081828384858687888990919293949596979899";
 	char tmp[20];
 	size_t pos = sizeof(tmp);
 
-	do {
-		tmp[--pos] = (char)('0' + (value % 10));
-		value /= 10;
-	} while (value);
+	/* Write inner pairs with their leading zero, but not the first digit. */
+	while (value >= 100) {
+		uint64_t quotient = value / 100;
+		pos -= 2;
+		memcpy(tmp + pos, digit_pairs + 2 * (value - quotient * 100), 2);
+		value = quotient;
+	}
+	if (value >= 10) {
+		pos -= 2;
+		memcpy(tmp + pos, digit_pairs + 2 * value, 2);
+	} else {
+		tmp[--pos] = (char)('0' + value);
+	}
 
 	memcpy(out, tmp + pos, sizeof(tmp) - pos);
 	return sizeof(tmp) - pos;
