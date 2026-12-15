@@ -243,7 +243,10 @@ the appender or its connection is destroyed:
 Soft validation failures (`ValueError`/`TypeError` for arity, types, ranges)
 leave the appender live so you can retry the row. Scalar cast validation also
 runs before any native append touches the row, using range checks or a prepared
-`CAST` probe where the target type supports one. This covers invalid strings
+`CAST` probe where the target type supports one. Strings that always cast skip
+the probe: decimal integers with few enough digits that any value fits the
+column type (9 for `INTEGER`), `YYYY-MM-DD` dates, and `YYYY-MM-DD HH:MM:SS`
+timestamps with an optional fraction. This covers invalid strings
 (e.g. `'not-a-date'` into `DATE`), uncastable booleans and numbers, and numeric
 overflow. It doesn't check `VARCHAR` strings for valid UTF-8 (see below).
 `BLOB` columns accept only strings or `null`; other scalars throw `TypeError`.

@@ -44,6 +44,7 @@ static zend_class_entry *pdo_duckdb_ce; /* the Pdo\Duckdb PDO subclass */
 #define PDO_DUCKDB_CHK_FLOAT      4u /* DOUBLE -> FLOAT overflow */
 #define PDO_DUCKDB_CHK_NOT_STRING 5u /* BLOB takes only strings */
 #define PDO_DUCKDB_CHK_NESTED     6u /* nested columns take only arrays */
+#define PDO_DUCKDB_CHK_STR_PLAIN  7u /* probe unless pdo_duckdb_appender_plain_string() */
 #define PDO_DUCKDB_CHK_KINDS      5
 
 typedef struct {
@@ -620,6 +621,101 @@ static bool pdo_duckdb_appender_num_bounds(duckdb_type tid, duckdb_logical_type 
 	}
 }
 
+static bool pdo_duckdb_appender_digits(const char *s, size_t len)
+{
+	for (size_t i = 0; i < len; i++) {
+		if (s[i] < '0' || s[i] > '9') {
+			return false;
+		}
+	}
+	return true;
+}
+
+static unsigned int pdo_duckdb_appender_two(const char *s)
+{
+	return (unsigned int)(s[0] - '0') * 10 + (unsigned int)(s[1] - '0');
+}
+
+/* YYYY-MM-DD naming a real day; DuckDB reads year 0000 as 1 BC, a leap year. */
+static bool pdo_duckdb_appender_plain_date(const char *s)
+{
+	static const unsigned char mdays[12] = {31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+	unsigned int year, month, day;
+
+	if (s[4] != '-' || s[7] != '-' || !pdo_duckdb_appender_digits(s, 4)
+		|| !pdo_duckdb_appender_digits(s + 5, 2) || !pdo_duckdb_appender_digits(s + 8, 2)) {
+		return false;
+	}
+	year = pdo_duckdb_appender_two(s) * 100 + pdo_duckdb_appender_two(s + 2);
+	month = pdo_duckdb_appender_two(s + 5);
+	day = pdo_duckdb_appender_two(s + 8);
+	if (month < 1 || month > 12 || day < 1 || day > mdays[month - 1]) {
+		return false;
+	}
+	return month != 2 || day < 29 || (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0));
+}
+
+/* Decimal digits that always fit the integer type, or 0 for other types. */
+static size_t pdo_duckdb_appender_int_digits(duckdb_type tid, bool *is_signed)
+{
+	*is_signed = true;
+	switch (tid) {
+		case DUCKDB_TYPE_TINYINT:   return 2;
+		case DUCKDB_TYPE_SMALLINT:  return 4;
+		case DUCKDB_TYPE_INTEGER:   return 9;
+		case DUCKDB_TYPE_BIGINT:    return 18;
+		case DUCKDB_TYPE_HUGEINT:   return 38;
+		default: break;
+	}
+	*is_signed = false;
+	switch (tid) {
+		case DUCKDB_TYPE_UTINYINT:  return 2;
+		case DUCKDB_TYPE_USMALLINT: return 4;
+		case DUCKDB_TYPE_UINTEGER:  return 9;
+		case DUCKDB_TYPE_UBIGINT:   return 19;
+		case DUCKDB_TYPE_UHUGEINT:  return 38;
+		default: return 0;
+	}
+}
+
+static bool pdo_duckdb_appender_has_plain_strings(duckdb_type tid)
+{
+	bool is_signed;
+
+	return tid == DUCKDB_TYPE_DATE || tid == DUCKDB_TYPE_TIMESTAMP
+		|| pdo_duckdb_appender_int_digits(tid, &is_signed) > 0;
+}
+
+/* Strings that the CAST probe always accepts: decimal integers with at most
+ * the digits in pdo_duckdb_appender_int_digits(), YYYY-MM-DD dates, and
+ * YYYY-MM-DD HH:MM:SS timestamps, optionally followed by a point and fraction
+ * digits. Any other string still takes the probe. */
+static bool pdo_duckdb_appender_plain_string(duckdb_type tid, const char *s, size_t len)
+{
+	bool is_signed;
+	size_t max_digits;
+
+	if (tid == DUCKDB_TYPE_DATE) {
+		return len == 10 && pdo_duckdb_appender_plain_date(s);
+	}
+	if (tid == DUCKDB_TYPE_TIMESTAMP) {
+		if (len < 19 || !pdo_duckdb_appender_plain_date(s) || s[10] != ' '
+			|| s[13] != ':' || s[16] != ':' || !pdo_duckdb_appender_digits(s + 11, 2)
+			|| !pdo_duckdb_appender_digits(s + 14, 2) || !pdo_duckdb_appender_digits(s + 17, 2)
+			|| pdo_duckdb_appender_two(s + 11) > 23 || pdo_duckdb_appender_two(s + 14) > 59
+			|| pdo_duckdb_appender_two(s + 17) > 59) {
+			return false;
+		}
+		return len == 19 || (s[19] == '.' && pdo_duckdb_appender_digits(s + 20, len - 20));
+	}
+	max_digits = pdo_duckdb_appender_int_digits(tid, &is_signed);
+	if (is_signed && len > 0 && s[0] == '-') {
+		s++;
+		len--;
+	}
+	return len >= 1 && len <= max_digits && pdo_duckdb_appender_digits(s, len);
+}
+
 /* A failed native append invalidates the appender and discards every row it
  * has buffered, so each scalar DuckDB might refuse to cast is checked first.
  * Planned once per column to keep appendRow() to a table lookup. */
@@ -643,7 +739,7 @@ static void pdo_duckdb_appender_plan_checks(pdo_duckdb_appender *a, idx_t c)
 		*s = PDO_DUCKDB_CHK_NONE;
 		return;
 	}
-	*s = other;
+	*s = probe && pdo_duckdb_appender_has_plain_strings(tid) ? PDO_DUCKDB_CHK_STR_PLAIN : other;
 	switch (tid) {
 		/* Non-string scalars always cast to these targets. */
 		case DUCKDB_TYPE_BOOLEAN:
@@ -1495,6 +1591,12 @@ static bool pdo_duckdb_appender_append_row(pdo_duckdb_appender *a, zval *args, u
 							return false;
 						}
 						break;
+					case PDO_DUCKDB_CHK_STR_PLAIN:
+						if (pdo_duckdb_appender_plain_string(a->col_type_ids[i],
+								Z_STRVAL_P(v), Z_STRLEN_P(v))) {
+							break;
+						}
+						ZEND_FALLTHROUGH;
 					case PDO_DUCKDB_CHK_PROBE:
 						if (!pdo_duckdb_appender_probe_row_value(a, i, v)) {
 							return false;
