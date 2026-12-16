@@ -59,6 +59,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The direct string renderer writes `UUID` hex from a byte table. `fetchAll()`
   of 65,536 rows with two UUID columns took 7.98 ms, not 9.50 ms (median of 41
   runs, Linux x86-64, Intel Xeon 2.10GHz, PHP 8.3.6, DuckDB 2.0.1).
+- The shared result string formatter writes two digits at a time when an
+  integer magnitude is at least 10 and fits in an unsigned 64-bit value.
+  On AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1), querying and
+  fetching 65,536 event rows with a four-ID `UBIGINT` list took 16.75 ms
+  instead of 19.35 ms. The strings are unchanged.
 - Write nonzero fractional seconds directly in the string renderer for
   `TIME`, `TIME_NS`, `TIMETZ`, `TIMESTAMP`, `TIMESTAMPTZ`, and month-free
   `INTERVAL` values. On Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1),

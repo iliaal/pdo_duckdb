@@ -15,10 +15,14 @@ $wantShape = "CAST(x AS VARCHAR) AS x, CAST([x, NULL] AS VARCHAR) AS list,
 $got = $db->prepare("SELECT $shape FROM (SELECT CAST(? AS UBIGINT) AS x)");
 $want = $db->prepare("SELECT $wantShape FROM (SELECT CAST(? AS UBIGINT) AS x)");
 $digits = [
-    '0', '9', '10', '99', '100', '999999999', '1000000000', '1000000000000000000',
+    '0', '9', '10', '99', '100', '10001', '100020003', '999999999', '1000000000', '1000000000000000000',
     '2147483647', '2147483648', '4294967295', '4294967296',
     '9223372036854775807', '9223372036854775808', '18446744073709551615', null,
 ];
+// Exercise every digit pair with a one-digit prefix and an interior 00.
+for ($pair = 0; $pair < 100; $pair++) {
+    $digits[] = sprintf('700%02d', $pair);
+}
 foreach ($digits as $value) {
     $got->execute([$value]);
     $want->execute([$value]);
