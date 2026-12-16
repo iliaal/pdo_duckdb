@@ -42,6 +42,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   telemetry rows with a six-element FLOAT list and a six-element DOUBLE
   array took 114.93 ms instead of 149.58 ms on AMD EPYC 9V74 Linux x86-64
   (PHP 8.4.28, DuckDB 2.0.1). Values are unchanged.
+- Native structured fetches read flat INTEGER elements directly in LIST and
+  fixed ARRAY values. Querying and fetching 8,192 shipment rows with a
+  32-element counts list and a 24-element counters array took 54.50 ms instead
+  of 78.17 ms on Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1), with identical values.
 - Fetch LIST and ARRAY values with scalar elements faster as strings. 65,536
   rows of a 10-element BIGINT list fetched in 25.56 ms instead of 30.80 ms
   (median of 41 runs, Linux x86-64, Intel Xeon 2.10GHz); strings unchanged.
