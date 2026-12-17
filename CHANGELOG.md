@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- String fetches copy quoted nested values of 32 to 4,096 bytes in one
+  span when they contain neither an apostrophe nor a backslash. For 8,192
+  shipment rows with mixed nested labels and notes, query plus fetch went
+  from 9.85 to 7.60 ms on AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28,
+  DuckDB 2.0.1). Output is unchanged; short labels showed no clear gain.
 - `appendRow()` skips the `CAST` probe query for plain integer, date and
   timestamp strings: 1,000 rows of four such strings appended in 1.68 ms, not
   1,158 ms (median of 7; Linux x86-64, Intel Xeon @ 2.30GHz, DuckDB 2.0.1).
