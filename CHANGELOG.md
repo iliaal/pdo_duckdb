@@ -123,6 +123,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   integer. On Linux x86-64, `fetchAll()` for 32,768 sensor rows with a readings
   list and a status struct took 205.96 ms instead of 280.76 ms. Returned values,
   including exact strings for integers too wide on 32-bit PHP, are unchanged.
+- With native structures enabled and fetch stringification disabled, read
+  flat `SMALLINT` elements in non-empty lists and arrays directly, preserving
+  signed values and NULLs. Querying and fetching 8,192 telemetry rows with
+  32 readings per list and four calibration slots per array took 53.30 ms
+  instead of 65.65 ms on AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1).
+  Returned values are unchanged.
 
 ## [0.10.0] - 2026-11-20
 

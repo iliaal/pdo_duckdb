@@ -513,6 +513,7 @@ duckdb_type pdd_bridge_value_flat_numeric_data(duckdb_vector vector, const void 
     using duckdb::FlatVector;
     using duckdb::LogicalTypeId;
     switch (v.GetType().id()) {
+        case LogicalTypeId::SMALLINT: *out = FlatVector::GetData<int16_t>(v); return DUCKDB_TYPE_SMALLINT;
         case LogicalTypeId::INTEGER: *out = FlatVector::GetData<int32_t>(v); return DUCKDB_TYPE_INTEGER;
         case LogicalTypeId::FLOAT:  *out = FlatVector::GetData<float>(v); return DUCKDB_TYPE_FLOAT;
         case LogicalTypeId::DOUBLE: *out = FlatVector::GetData<double>(v); return DUCKDB_TYPE_DOUBLE;
