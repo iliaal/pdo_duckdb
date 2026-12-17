@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `appendRow()` skips the `CAST` probe query for plain integer, date and
   timestamp strings: 1,000 rows of four such strings appended in 1.68 ms, not
   1,158 ms (median of 7; Linux x86-64, Intel Xeon @ 2.30GHz, DuckDB 2.0.1).
+- `appendRow()` also skips the `CAST` probe for plain `DECIMAL`, `DOUBLE` and
+  `FLOAT` number strings: 1,000 rows of four such strings appended in 1.80 ms,
+  not 1,005 ms (median of 7; Linux x86-64, Intel Xeon Processor, DuckDB 2.0.1).
 - Render offsets directly when fetching top-level non-NULL `TIMETZ` strings.
   On Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1), querying and fetching 65,536
   shift rows with two `TIMETZ` columns took 15.05 ms instead of 18.29 ms,
