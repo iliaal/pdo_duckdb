@@ -46,8 +46,9 @@ int main() {
                                  duckdb_create_logical_type(DUCKDB_TYPE_UINTEGER),
                                  duckdb_create_logical_type(DUCKDB_TYPE_DOUBLE),
                                  duckdb_create_logical_type(DUCKDB_TYPE_FLOAT),
-                                 duckdb_create_logical_type(DUCKDB_TYPE_INTEGER)};
-    auto chunk = duckdb_create_data_chunk(types, 5);
+                                 duckdb_create_logical_type(DUCKDB_TYPE_INTEGER),
+                                 duckdb_create_logical_type(DUCKDB_TYPE_SMALLINT)};
+    auto chunk = duckdb_create_data_chunk(types, 6);
     REQUIRE(chunk != nullptr);
     duckdb_data_chunk_set_size(chunk, 2);
     const auto booleans = duckdb_data_chunk_get_vector(chunk, 0);
@@ -77,6 +78,12 @@ int main() {
     REQUIRE(static_cast<const int32_t *>(data)[0] == INT32_MIN && static_cast<const int32_t *>(data)[1] == INT32_MAX);
     REQUIRE(pdd_bridge_value_flat_numeric_data(reinterpret_cast<duckdb_vector>(&integer_constant), &data)
             == DUCKDB_TYPE_INVALID && !data);
+    const auto shorts = duckdb_data_chunk_get_vector(chunk, 5);
+    auto *short_data = static_cast<int16_t *>(duckdb_vector_get_data(shorts));
+    short_data[0] = INT16_MIN;
+    short_data[1] = INT16_MAX;
+    REQUIRE(pdd_bridge_value_flat_numeric_data(shorts, &data) == DUCKDB_TYPE_SMALLINT);
+    REQUIRE(static_cast<const int16_t *>(data)[0] == INT16_MIN && static_cast<const int16_t *>(data)[1] == INT16_MAX);
     duckdb_destroy_data_chunk(&chunk);
     for (auto &type : types) duckdb_destroy_logical_type(&type);
 }
