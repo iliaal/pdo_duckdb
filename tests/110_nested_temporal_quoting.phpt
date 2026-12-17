@@ -113,6 +113,24 @@ foreach ($db->query($sql)->fetchAll(PDO::FETCH_NUM) as [$gotList, $wantList, $go
     $longMatches = $longMatches && $gotList === $wantList && $gotMap === $wantMap;
 }
 echo 'long escaped list and map: ', $longMatches ? "canonical\n" : "MISMATCH\n";
+
+// Quoted labels can contain no escapes, either escape byte, or an embedded NUL.
+$sql = <<<'SQL'
+WITH v AS (
+    SELECT '(dock) ' || repeat('x', n - 8) || replace(t, 'N', chr(0)) AS x
+    FROM (VALUES (31), (32), (100), (4096), (4097)) AS lengths(n)
+    CROSS JOIN (VALUES ('a'), (chr(39)), (chr(92)), ('N')) AS tails(t)
+)
+SELECT [x] AS got_list, CAST([x] AS VARCHAR) AS want_list,
+       map([x], [x]) AS got_map, CAST(map([x], [x]) AS VARCHAR) AS want_map,
+       {'label': x} AS got_struct, CAST({'label': x} AS VARCHAR) AS want_struct
+FROM v
+SQL;
+$matches = 0;
+foreach ($db->query($sql)->fetchAll(PDO::FETCH_NUM) as [$list, $wantList, $map, $wantMap, $struct, $wantStruct]) {
+    $matches += $list === $wantList && $map === $wantMap && $struct === $wantStruct;
+}
+echo "$matches quoted label rows match DuckDB\n";
 ?>
 --EXPECT--
 literal 1: canonical
@@ -178,3 +196,4 @@ VARCHAR map_value: 500 rows, 0 mismatches
 VARCHAR array: 500 rows, 0 mismatches
 VARCHAR union: 500 rows, 0 mismatches
 long escaped list and map: canonical
+20 quoted label rows match DuckDB

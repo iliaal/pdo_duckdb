@@ -1816,6 +1816,13 @@ static void pdo_duckdb_smart_append_escaped_varchar(smart_str *out, const char *
 		return;
 	}
 	pdo_duckdb_smart_appendc(out, '\'');
+	/* Many quoted labels need no escapes. Keep the same 4 KiB append bound. */
+	if (len >= 32 && len <= 4096 && !PDO_DUCKDB_HAS_OOM()
+			&& !memchr(p, '\'', len) && !memchr(p, '\\', len)) {
+		pdo_duckdb_smart_appendl(out, p, len);
+		pdo_duckdb_smart_appendc(out, '\'');
+		return;
+	}
 	/* Bound each append so long quoted values still check deferred OOM. */
 	for (size_t start = 0; start < len && !PDO_DUCKDB_HAS_OOM();) {
 		size_t limit = start + MIN(len - start, 4096);
