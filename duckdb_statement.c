@@ -917,14 +917,15 @@ static duckdb_value pdo_duckdb_enum_value(duckdb_logical_type lt, void *data, id
 	return duckdb_create_enum_value(lt, idx);
 }
 
-static size_t pdo_duckdb_format_u64(uint64_t value, char *out)
-{
-	static const char digit_pairs[] =
+static const char pdo_duckdb_digit_pairs[] =
 	"0001020304050607080910111213141516171819"
 	"2021222324252627282930313233343536373839"
 	"4041424344454647484950515253545556575859"
 	"6061626364656667686970717273747576777879"
 	"8081828384858687888990919293949596979899";
+
+static size_t pdo_duckdb_format_u64(uint64_t value, char *out)
+{
 	char tmp[20];
 	size_t pos = sizeof(tmp);
 
@@ -932,12 +933,12 @@ static size_t pdo_duckdb_format_u64(uint64_t value, char *out)
 	while (value >= 100) {
 		uint64_t quotient = value / 100;
 		pos -= 2;
-		memcpy(tmp + pos, digit_pairs + 2 * (value - quotient * 100), 2);
+		memcpy(tmp + pos, pdo_duckdb_digit_pairs + 2 * (value - quotient * 100), 2);
 		value = quotient;
 	}
 	if (value >= 10) {
 		pos -= 2;
-		memcpy(tmp + pos, digit_pairs + 2 * value, 2);
+		memcpy(tmp + pos, pdo_duckdb_digit_pairs + 2 * value, 2);
 	} else {
 		tmp[--pos] = (char)('0' + value);
 	}
@@ -985,9 +986,20 @@ static size_t pdo_duckdb_format_u128(uint64_t upper, uint64_t lower, char *out)
 		digits = (uint32_t)rem;
 		more = nonzero != 0;
 #endif
-		for (unsigned i = 0; i < 9 && (more || digits || i == 0); i++) {
-			tmp[--pos] = (char)('0' + digits % 10);
-			digits /= 10;
+		if (more) {
+			/* Write all nine digits in an inner group, even when it starts with zero. */
+			for (unsigned i = 0; i < 4; i++) {
+				uint32_t quotient = digits / 100;
+				pos -= 2;
+				memcpy(tmp + pos, pdo_duckdb_digit_pairs + 2 * (digits - quotient * 100), 2);
+				digits = quotient;
+			}
+			tmp[--pos] = (char)('0' + digits);
+		} else {
+			char leading[20];
+			size_t len = pdo_duckdb_format_u64(digits, leading);
+			pos -= len;
+			memcpy(tmp + pos, leading, len);
 		}
 	} while (more);
 
