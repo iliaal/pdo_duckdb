@@ -157,7 +157,7 @@ a source target. Each Linux and macOS series builds on the oldest patch that
 exports the newer PHP allocation APIs, which stop safely after a pending
 memory-limit error: PHP 8.2.35+, 8.3.36+, 8.4.27+, 8.5.12+, or 8.6.0+. Windows
 binaries build on the PHP SDK that php-windows-builder resolves for each
-series and require 8.2.36+, 8.3.37+, 8.4.28+, 8.5.13+, or 8.6.0+. A module
+series and require 8.2.36+, 8.3.38+, 8.4.28+, 8.5.14+, or 8.6.1+. A module
 refuses to load on a patch older than the one it was built against. Older patches remain supported through source
 builds; do not load these binaries on them. PIE selects archives by minor, so
 use the explicit source-build command in the README for older patches.
