@@ -116,6 +116,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The returned strings are unchanged.
 - Faster fetching of top-level `HUGEINT`, `UHUGEINT`, and `DECIMAL` values
   whose unscaled magnitude exceeds 64 bits. Returned strings are unchanged.
+- When a fetched `HUGEINT`, `UHUGEINT`, or `DECIMAL` uses the direct
+  formatter for an unscaled magnitude over 64 bits, emit pairs of digits
+  within zero-padded decimal groups. Querying and fetching 52,431 filtered
+  ledger rows with two `DECIMAL(38,4)` amounts and a wide unsigned ID took
+  16.37 ms instead of 18.21 ms on AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28,
+  DuckDB 2.0.1; 13 paired runs). Returned values are unchanged.
 - Format top-level `UBIGINT` values directly and avoid temporary PHP strings
   for `UBIGINT` leaves in the fast nested string renderer. On Linux x86-64
   (PHP 8.4.28, DuckDB 2.0.1), executing and fetching 65,536 rows with two
