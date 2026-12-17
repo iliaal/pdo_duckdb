@@ -683,17 +683,52 @@ static bool pdo_duckdb_appender_has_plain_strings(duckdb_type tid)
 	bool is_signed;
 
 	return tid == DUCKDB_TYPE_DATE || tid == DUCKDB_TYPE_TIMESTAMP
+		|| tid == DUCKDB_TYPE_DECIMAL || tid == DUCKDB_TYPE_DOUBLE || tid == DUCKDB_TYPE_FLOAT
 		|| pdo_duckdb_appender_int_digits(tid, &is_signed) > 0;
+}
+
+/* -digits[.digits] with at most max_int integer and max_frac fraction digits. */
+static bool pdo_duckdb_appender_plain_number(const char *s, size_t len, size_t max_int, size_t max_frac)
+{
+	const char *dot;
+	size_t int_len;
+
+	if (len > 0 && s[0] == '-') {
+		s++;
+		len--;
+	}
+	dot = memchr(s, '.', len);
+	int_len = dot ? (size_t)(dot - s) : len;
+	if (int_len < 1 || int_len > max_int || !pdo_duckdb_appender_digits(s, int_len)) {
+		return false;
+	}
+	if (!dot) {
+		return true;
+	}
+	len -= int_len + 1;
+	return len >= 1 && len <= max_frac && pdo_duckdb_appender_digits(dot + 1, len);
 }
 
 /* Strings that the CAST probe always accepts: decimal integers with at most
  * the digits in pdo_duckdb_appender_int_digits(), YYYY-MM-DD dates, and
  * YYYY-MM-DD HH:MM:SS timestamps, optionally followed by a point and fraction
- * digits. Any other string still takes the probe. */
-static bool pdo_duckdb_appender_plain_string(duckdb_type tid, const char *s, size_t len)
+ * digits. DECIMAL(w,s) takes plain numbers with at most w-s integer and s
+ * fraction digits, so nothing rounds; DOUBLE and FLOAT take at most 38 integer
+ * digits, below FLOAT's 3.4e38. Any other string still takes the probe. */
+static bool pdo_duckdb_appender_plain_string(duckdb_type tid, duckdb_logical_type lt,
+	const char *s, size_t len)
 {
 	bool is_signed;
 	size_t max_digits;
+
+	if (tid == DUCKDB_TYPE_DECIMAL) {
+		size_t width = duckdb_decimal_width(lt), scale = duckdb_decimal_scale(lt);
+
+		return pdo_duckdb_appender_plain_number(s, len, width - scale, scale);
+	}
+	if (tid == DUCKDB_TYPE_DOUBLE || tid == DUCKDB_TYPE_FLOAT) {
+		return pdo_duckdb_appender_plain_number(s, len, 38, SIZE_MAX);
+	}
 
 	if (tid == DUCKDB_TYPE_DATE) {
 		return len == 10 && pdo_duckdb_appender_plain_date(s);
@@ -1592,7 +1627,7 @@ static bool pdo_duckdb_appender_append_row(pdo_duckdb_appender *a, zval *args, u
 						}
 						break;
 					case PDO_DUCKDB_CHK_STR_PLAIN:
-						if (pdo_duckdb_appender_plain_string(a->col_type_ids[i],
+						if (pdo_duckdb_appender_plain_string(a->col_type_ids[i], a->col_types[i],
 								Z_STRVAL_P(v), Z_STRLEN_P(v))) {
 							break;
 						}
