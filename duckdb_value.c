@@ -574,6 +574,10 @@ static zend_result pdo_duckdb_value_native_impl(pdo_duckdb_value_context *contex
 						ZVAL_LONG(&frame->item, ((const int16_t *)data)[index]);
 					} else if (leaf_type == DUCKDB_TYPE_INTEGER) {
 						ZVAL_LONG(&frame->item, ((const int32_t *)data)[index]);
+					} else if (leaf_type == DUCKDB_TYPE_TINYINT) {
+						ZVAL_LONG(&frame->item, ((const int8_t *)data)[index]);
+					} else if (leaf_type == DUCKDB_TYPE_UTINYINT) {
+						ZVAL_LONG(&frame->item, ((const uint8_t *)data)[index]);
 					} else {
 						double value = leaf_type == DUCKDB_TYPE_FLOAT
 							? (double)((const float *)data)[index] : ((const double *)data)[index];
