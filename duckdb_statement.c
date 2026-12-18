@@ -2274,6 +2274,23 @@ static bool pdo_duckdb_fast_nested_leaves_to_smart_str(duckdb_vector child, idx_
 	void *data = duckdb_vector_get_data(child);
 	idx_t i;
 
+	if (type->type == DUCKDB_TYPE_BOOLEAN) {
+		const bool *values = data;
+		for (i = 0; i < count; i++) {
+			idx_t row = start + i;
+			if (PDO_DUCKDB_HAS_OOM()) return false;
+			if (i) pdo_duckdb_smart_appendl(out, ", ", 2);
+			if (validity && !duckdb_validity_row_is_valid(validity, row)) {
+				pdo_duckdb_smart_appendl(out, "NULL", 4);
+			} else if (values[row]) {
+				pdo_duckdb_smart_appendl(out, "true", 4);
+			} else {
+				pdo_duckdb_smart_appendl(out, "false", 5);
+			}
+		}
+		return true;
+	}
+
 	for (i = 0; i < count; i++) {
 		idx_t row = start + i;
 
