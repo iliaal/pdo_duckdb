@@ -758,7 +758,14 @@ static zend_result pdo_duckdb_value_convert(duckdb_vector vector, idx_t row, idx
 		}
 		zend_bailout();
 	} zend_end_try();
-	pdo_duckdb_value_context_clear(context);
+	if (status == SUCCESS) {
+		/* The native, JSON and VARIANT walkers cleared their frames on return.
+		 * Only the root may still own textual conversion or column wrapper state. */
+		pdo_duckdb_value_frame_clear(&context->frames[0]);
+		pdd_bridge_error_free(&context->error);
+	} else {
+		pdo_duckdb_value_context_clear(context);
+	}
 	free(context);
 	if (status == FAILURE && !Z_ISUNDEF_P(out)) {
 		zval_ptr_dtor(out);
