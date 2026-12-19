@@ -33,12 +33,15 @@ int main() {
 
     const auto floating_value = duckdb::Value::DOUBLE(0.125);
     const auto integer_value = duckdb::Value::INTEGER(-123);
+    const auto byte_value = duckdb::Value::TINYINT(-123);
 #if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
     duckdb::Vector floating_constant(floating_value, duckdb::count_t(4));
     duckdb::Vector integer_constant(integer_value, duckdb::count_t(4));
+    duckdb::Vector byte_constant(byte_value, duckdb::count_t(4));
 #else
     duckdb::Vector floating_constant(floating_value);
     duckdb::Vector integer_constant(integer_value);
+    duckdb::Vector byte_constant(byte_value);
 #endif
     REQUIRE(floating_constant.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR);
 
@@ -47,8 +50,10 @@ int main() {
                                  duckdb_create_logical_type(DUCKDB_TYPE_DOUBLE),
                                  duckdb_create_logical_type(DUCKDB_TYPE_FLOAT),
                                  duckdb_create_logical_type(DUCKDB_TYPE_INTEGER),
-                                 duckdb_create_logical_type(DUCKDB_TYPE_SMALLINT)};
-    auto chunk = duckdb_create_data_chunk(types, 6);
+                                 duckdb_create_logical_type(DUCKDB_TYPE_SMALLINT),
+                                 duckdb_create_logical_type(DUCKDB_TYPE_TINYINT),
+                                 duckdb_create_logical_type(DUCKDB_TYPE_UTINYINT)};
+    auto chunk = duckdb_create_data_chunk(types, 8);
     REQUIRE(chunk != nullptr);
     duckdb_data_chunk_set_size(chunk, 2);
     const auto booleans = duckdb_data_chunk_get_vector(chunk, 0);
@@ -84,6 +89,20 @@ int main() {
     short_data[1] = INT16_MAX;
     REQUIRE(pdd_bridge_value_flat_numeric_data(shorts, &data) == DUCKDB_TYPE_SMALLINT);
     REQUIRE(static_cast<const int16_t *>(data)[0] == INT16_MIN && static_cast<const int16_t *>(data)[1] == INT16_MAX);
+    const auto tinyints = duckdb_data_chunk_get_vector(chunk, 6);
+    auto *tiny_data = static_cast<int8_t *>(duckdb_vector_get_data(tinyints));
+    tiny_data[0] = INT8_MIN;
+    tiny_data[1] = INT8_MAX;
+    REQUIRE(pdd_bridge_value_flat_numeric_data(tinyints, &data) == DUCKDB_TYPE_TINYINT);
+    REQUIRE(static_cast<const int8_t *>(data)[0] == INT8_MIN && static_cast<const int8_t *>(data)[1] == INT8_MAX);
+    const auto unsigned_tinyints = duckdb_data_chunk_get_vector(chunk, 7);
+    auto *unsigned_tiny_data = static_cast<uint8_t *>(duckdb_vector_get_data(unsigned_tinyints));
+    unsigned_tiny_data[0] = 0;
+    unsigned_tiny_data[1] = UINT8_MAX;
+    REQUIRE(pdd_bridge_value_flat_numeric_data(unsigned_tinyints, &data) == DUCKDB_TYPE_UTINYINT);
+    REQUIRE(static_cast<const uint8_t *>(data)[0] == 0 && static_cast<const uint8_t *>(data)[1] == UINT8_MAX);
+    REQUIRE(pdd_bridge_value_flat_numeric_data(reinterpret_cast<duckdb_vector>(&byte_constant), &data)
+            == DUCKDB_TYPE_INVALID && !data);
     duckdb_destroy_data_chunk(&chunk);
     for (auto &type : types) duckdb_destroy_logical_type(&type);
 }
