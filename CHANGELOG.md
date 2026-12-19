@@ -41,6 +41,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   On Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1), querying and fetching 65,536
   shift rows with two `TIMETZ` columns took 15.05 ms instead of 18.29 ms,
   with identical rows.
+- The nested string renderer writes Boolean LIST and fixed ARRAY leaves
+  directly, including NULLs. Querying and fetching 8,192 telemetry rows
+  with 32 alarms per list and four flags per array took 3.62 ms instead of
+  4.65 ms on AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1).
+  Strings are unchanged.
 - Fast string rendering of LIST and ARRAY values with 16-, 32-, or 64-bit
   DECIMAL elements reuses cached width and scale without allocating a PHP
   string for each cell. Querying and fetching 16,384 invoice rows with
