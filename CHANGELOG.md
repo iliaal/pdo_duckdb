@@ -132,6 +132,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   On AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1), executing and
   fetching 65,536 shipment rows with five text columns took 17.17 ms instead
   of 32.78 ms. Returned values and scalar binding behavior are unchanged.
+- Avoid scanning all 128 scratch frames after successful structured-value
+  conversion through the bridge; errors still use full cleanup. On AMD EPYC
+  9V74 Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1), executing and fetching 5,461
+  filtered telemetry rows with a nullable native struct took 29.15 ms instead
+  of 36.71 ms, with identical results.
 - With native structures enabled, fetch Boolean and integer leaves (through
   `BIGINT` and `UINTEGER`) directly from flat vectors when they fit in a PHP
   integer. On Linux x86-64, `fetchAll()` for 32,768 sensor rows with a readings
