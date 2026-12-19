@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Native structured fetches read flat `TINYINT` and `UTINYINT` elements
+  directly for nonempty LIST and fixed ARRAY values. On AMD EPYC 9V74
+  Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1), querying and fetching 8,192
+  telemetry rows with a 32-element nullable signed byte list and a
+  four-element signed byte array took 51.27 ms instead of 63.12 ms.
+  The unsigned equivalent took 49.42 ms instead of 61.88 ms.
+  Native values and nulls are unchanged.
 - String fetches copy quoted nested values of 32 to 4,096 bytes in one
   span when they contain neither an apostrophe nor a backslash. For 8,192
   shipment rows with mixed nested labels and notes, query plus fetch went
