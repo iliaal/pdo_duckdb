@@ -149,6 +149,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of 65.65 ms on AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1).
   Returned values are unchanged.
 
+### Compatibility
+
+- Windows binaries now build on PHP 8.3.38, 8.5.14 and 8.6.1, the SDKs that
+  php-windows-builder now resolves for those series, and require 8.2.36+,
+  8.3.38+, 8.4.28+, 8.5.14+, or 8.6.1+. Linux and macOS minimums are unchanged.
+
 ## [0.10.0] - 2026-11-20
 
 ### Fixed
