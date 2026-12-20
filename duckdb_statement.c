@@ -3415,7 +3415,12 @@ static int pdo_duckdb_stmt_get_col(
 		case DUCKDB_TYPE_VARCHAR:
 		case DUCKDB_TYPE_BLOB: {
 			duckdb_string_t s = ((duckdb_string_t *)data)[row];
-			ZVAL_STRINGL(result, duckdb_string_t_data(&s), duckdb_string_t_length(s));
+			size_t len = duckdb_string_t_length(s);
+			if (UNEXPECTED(len == 0)) {
+				ZVAL_EMPTY_STRING(result);
+			} else {
+				ZVAL_STRINGL(result, duckdb_string_t_data(&s), len);
+			}
 			return 1;
 		}
 
