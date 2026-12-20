@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Scalar fetches reuse PHP's empty string for zero-length VARCHAR and BLOB
+  values, not for SQL NULL or nonempty values. Fetching 65,536 shipment rows
+  with sparsely populated optional text and binary columns lowered peak PHP
+  heap growth from 26,140,160 to 18,767,456 bytes on AMD EPYC 9V74 Linux
+  x86-64 (PHP 8.4.28, DuckDB 2.0.1), with byte-identical results.
 - Native structured fetches read flat `TINYINT` and `UTINYINT` elements
   directly for nonempty LIST and fixed ARRAY values. On AMD EPYC 9V74
   Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1), querying and fetching 8,192
