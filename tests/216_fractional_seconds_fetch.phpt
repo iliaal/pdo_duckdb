@@ -20,6 +20,11 @@ $cases = [
     "TIMESTAMP '1969-12-31 23:59:59.999990'" => "1969-12-31 23:59:59.99999",
     "TIMESTAMPTZ '2026-01-02 03:04:05.000010+01'" => "2026-01-02 02:04:05.00001+00",
     "INTERVAL '-1 microsecond'" => "-00:00:00.000001",
+    "to_days(1)" => "1 day",
+    "to_days(-1)" => "-1 day",
+    "to_days(2147483647)" => "2147483647 days",
+    "to_days((-2147483648)::INTEGER)" => "-2147483648 days",
+    "INTERVAL '-1 day 1 microsecond'" => "-1 day 00:00:00.000001",
     "INTERVAL '2 days 3 hours 120 microseconds'" => "2 days 03:00:00.00012",
     "INTERVAL '1 month 120 microseconds'" => "1 month 00:00:00.00012",
     "INTERVAL '0 microseconds'" => "00:00:00",
@@ -42,4 +47,4 @@ echo count($cases), " scalar cases matched\n";
 ?>
 --EXPECT--
 bool(true)
-20 scalar cases matched
+25 scalar cases matched

@@ -1514,18 +1514,20 @@ static bool pdo_duckdb_interval_to_string(duckdb_interval iv, zval *result)
 {
 	char buf[96];
 	size_t len = 0;
-	int n;
 
 	if (iv.months != 0) {
 		return false;
 	}
 	if (iv.days != 0) {
-		n = snprintf(buf, sizeof(buf), "%d day%s", iv.days,
-			(iv.days == 1 || iv.days == -1) ? "" : "s");
-		if (n < 0 || n >= (int)sizeof(buf)) {
-			return false;
+		if (iv.days < 0) {
+			buf[len++] = '-';
 		}
-		len = (size_t)n;
+		len += pdo_duckdb_format_u64(pdo_duckdb_abs_i64(iv.days), buf + len);
+		memcpy(buf + len, " day", 4);
+		len += 4;
+		if (iv.days != 1 && iv.days != -1) {
+			buf[len++] = 's';
+		}
 		if (iv.micros != 0) {
 			size_t tlen;
 
