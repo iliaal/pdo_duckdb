@@ -19,6 +19,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Scalar fetches reuse PHP's empty string for zero-length VARCHAR and BLOB
+  values, not for SQL NULL or nonempty values. Fetching 65,536 shipment rows
+  with sparsely populated optional text and binary columns lowered peak PHP
+  heap growth from 26,140,160 to 18,767,456 bytes on AMD EPYC 9V74 Linux
+  x86-64 (PHP 8.4.28, DuckDB 2.0.1), with byte-identical results.
+- Native structured fetches read flat `TINYINT` and `UTINYINT` elements
+  directly for nonempty LIST and fixed ARRAY values. On AMD EPYC 9V74
+  Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1), querying and fetching 8,192
+  telemetry rows with a 32-element nullable signed byte list and a
+  four-element signed byte array took 51.27 ms instead of 63.12 ms.
+  The unsigned equivalent took 49.42 ms instead of 61.88 ms.
+  Native values and nulls are unchanged.
 - String fetches copy quoted nested values of 32 to 4,096 bytes in one
   span when they contain neither an apostrophe nor a backslash. For 8,192
   shipment rows with mixed nested labels and notes, query plus fetch went
@@ -34,6 +46,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   On Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1), querying and fetching 65,536
   shift rows with two `TIMETZ` columns took 15.05 ms instead of 18.29 ms,
   with identical rows.
+- The nested string renderer writes Boolean LIST and fixed ARRAY leaves
+  directly, including NULLs. Querying and fetching 8,192 telemetry rows
+  with 32 alarms per list and four flags per array took 3.62 ms instead of
+  4.65 ms on AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1).
+  Strings are unchanged.
 - Fast string rendering of LIST and ARRAY values with 16-, 32-, or 64-bit
   DECIMAL elements reuses cached width and scale without allocating a PHP
   string for each cell. Querying and fetching 16,384 invoice rows with
@@ -132,6 +149,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   On AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1), executing and
   fetching 65,536 shipment rows with five text columns took 17.17 ms instead
   of 32.78 ms. Returned values and scalar binding behavior are unchanged.
+- Avoid scanning all 128 scratch frames after successful structured-value
+  conversion through the bridge; errors still use full cleanup. On AMD EPYC
+  9V74 Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1), executing and fetching 5,461
+  filtered telemetry rows with a nullable native struct took 29.15 ms instead
+  of 36.71 ms, with identical results.
 - With native structures enabled, fetch Boolean and integer leaves (through
   `BIGINT` and `UINTEGER`) directly from flat vectors when they fit in a PHP
   integer. On Linux x86-64, `fetchAll()` for 32,768 sensor rows with a readings
@@ -143,6 +165,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   32 readings per list and four calibration slots per array took 53.30 ms
   instead of 65.65 ms on AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1).
   Returned values are unchanged.
+
+### Compatibility
+
+- Windows binaries now build on PHP 8.3.38, 8.5.14 and 8.6.1, the SDKs that
+  php-windows-builder now resolves for those series, and require 8.2.36+,
+  8.3.38+, 8.4.28+, 8.5.14+, or 8.6.1+. Linux and macOS minimums are unchanged.
 
 ## [0.10.0] - 2026-11-20
 

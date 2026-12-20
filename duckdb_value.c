@@ -574,6 +574,10 @@ static zend_result pdo_duckdb_value_native_impl(pdo_duckdb_value_context *contex
 						ZVAL_LONG(&frame->item, ((const int16_t *)data)[index]);
 					} else if (leaf_type == DUCKDB_TYPE_INTEGER) {
 						ZVAL_LONG(&frame->item, ((const int32_t *)data)[index]);
+					} else if (leaf_type == DUCKDB_TYPE_TINYINT) {
+						ZVAL_LONG(&frame->item, ((const int8_t *)data)[index]);
+					} else if (leaf_type == DUCKDB_TYPE_UTINYINT) {
+						ZVAL_LONG(&frame->item, ((const uint8_t *)data)[index]);
 					} else {
 						double value = leaf_type == DUCKDB_TYPE_FLOAT
 							? (double)((const float *)data)[index] : ((const double *)data)[index];
@@ -754,7 +758,14 @@ static zend_result pdo_duckdb_value_convert(duckdb_vector vector, idx_t row, idx
 		}
 		zend_bailout();
 	} zend_end_try();
-	pdo_duckdb_value_context_clear(context);
+	if (status == SUCCESS) {
+		/* The native, JSON and VARIANT walkers cleared their frames on return.
+		 * Only the root may still own textual conversion or column wrapper state. */
+		pdo_duckdb_value_frame_clear(&context->frames[0]);
+		pdd_bridge_error_free(&context->error);
+	} else {
+		pdo_duckdb_value_context_clear(context);
+	}
 	free(context);
 	if (status == FAILURE && !Z_ISUNDEF_P(out)) {
 		zval_ptr_dtor(out);
