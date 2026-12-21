@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Scalar INTERVAL fetches format nonzero day counts directly when the month
+  component is zero, preserving the same strings. Fetching 65,536 shipment
+  rows with an ID, depot, and nullable elapsed interval took 9.54 ms instead
+  of 12.39 ms on Intel Xeon Platinum 8573C Linux x86-64 (PHP 8.4.28,
+  DuckDB 2.0.1), with byte-identical results.
 - Scalar fetches reuse PHP's empty string for zero-length VARCHAR and BLOB
   values, not for SQL NULL or nonempty values. Fetching 65,536 shipment rows
   with sparsely populated optional text and binary columns lowered peak PHP
