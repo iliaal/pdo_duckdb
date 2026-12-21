@@ -718,7 +718,7 @@ static zend_result pdo_duckdb_value_wrap_column(pdo_duckdb_value_context *contex
 }
 
 static zend_result pdo_duckdb_value_convert(duckdb_vector vector, idx_t row, idx_t row_count,
-		bool native, bool column, zval *out, zend_string **error)
+		bool native, zval *out, zend_string **error)
 {
 	ZVAL_UNDEF(out);
 	*error = NULL;
@@ -732,7 +732,7 @@ static zend_result pdo_duckdb_value_convert(duckdb_vector vector, idx_t row, idx
 	zend_try {
 		if (native) {
 			status = pdo_duckdb_value_native_at(context, vector, row, row_count, 0, out);
-			if (status == SUCCESS && column) status = pdo_duckdb_value_wrap_column(context, vector, out);
+			if (status == SUCCESS) status = pdo_duckdb_value_wrap_column(context, vector, out);
 		} else {
 			pdo_duckdb_value_frame *frame = &context->frames[0];
 			if (pdd_bridge_value_from_vector(vector, row, row_count, &frame->value, &context->error) == PDD_BRIDGE_OK) {
@@ -774,22 +774,16 @@ static zend_result pdo_duckdb_value_convert(duckdb_vector vector, idx_t row, idx
 	return status;
 }
 
-zend_result pdo_duckdb_value_native(duckdb_vector vector, idx_t row, idx_t row_count,
-		zval *out, zend_string **error)
-{
-	return pdo_duckdb_value_convert(vector, row, row_count, true, false, out, error);
-}
-
 zend_result pdo_duckdb_value_native_column(duckdb_vector vector, idx_t row, idx_t row_count,
 		zval *out, zend_string **error)
 {
-	return pdo_duckdb_value_convert(vector, row, row_count, true, true, out, error);
+	return pdo_duckdb_value_convert(vector, row, row_count, true, out, error);
 }
 
 zend_result pdo_duckdb_value_render(duckdb_vector vector, idx_t row, idx_t row_count,
 		zval *out, zend_string **error)
 {
-	return pdo_duckdb_value_convert(vector, row, row_count, false, false, out, error);
+	return pdo_duckdb_value_convert(vector, row, row_count, false, out, error);
 }
 
 zend_result pdo_duckdb_value_is_structured(duckdb_logical_type type, bool *out, zend_string **error)
