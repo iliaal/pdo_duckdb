@@ -1510,39 +1510,51 @@ static size_t pdo_duckdb_format_interval_time_part(int64_t micros, char *buf)
 	return pdo_duckdb_append_fraction(buf, pos, (int64_t)frac, 6);
 }
 
+/* Nonzero calendar components use signed, singular/plural unit names.
+ * Each input fits int32_t; split months into years and remaining months. */
+static zend_always_inline size_t pdo_duckdb_interval_units(char *buf, size_t len,
+		int32_t count, const char *unit, size_t unit_len)
+{
+	if (count == 0) {
+		return len;
+	}
+	if (len) {
+		buf[len++] = ' ';
+	}
+	if (count < 0) {
+		buf[len++] = '-';
+	}
+	len += pdo_duckdb_format_u64(pdo_duckdb_abs_i64(count), buf + len);
+	memcpy(buf + len, unit, unit_len);
+	len += unit_len;
+	if (count != 1 && count != -1) {
+		buf[len++] = 's';
+	}
+	return len;
+}
+
 static bool pdo_duckdb_interval_to_string(duckdb_interval iv, zval *result)
 {
+	/* Signed int32 calendar units and an int64 microsecond clock fit. */
 	char buf[96];
 	size_t len = 0;
 
 	if (iv.months != 0) {
-		return false;
+		len = pdo_duckdb_interval_units(buf, len, iv.months / 12, " year", 5);
+		len = pdo_duckdb_interval_units(buf, len, iv.months % 12, " month", 6);
 	}
-	if (iv.days != 0) {
-		if (iv.days < 0) {
-			buf[len++] = '-';
-		}
-		len += pdo_duckdb_format_u64(pdo_duckdb_abs_i64(iv.days), buf + len);
-		memcpy(buf + len, " day", 4);
-		len += 4;
-		if (iv.days != 1 && iv.days != -1) {
-			buf[len++] = 's';
-		}
-		if (iv.micros != 0) {
-			size_t tlen;
+	len = pdo_duckdb_interval_units(buf, len, iv.days, " day", 4);
+	if (iv.micros != 0 || len == 0) {
+		size_t tlen;
 
+		if (len) {
 			buf[len++] = ' ';
-			tlen = pdo_duckdb_format_interval_time_part(iv.micros, buf + len);
-			if (tlen == 0 || len + tlen >= sizeof(buf)) {
-				return false;
-			}
-			len += tlen;
 		}
-	} else {
-		len = pdo_duckdb_format_interval_time_part(iv.micros, buf);
-		if (len == 0 || len >= sizeof(buf)) {
+		tlen = pdo_duckdb_format_interval_time_part(iv.micros, buf + len);
+		if (tlen == 0 || len + tlen >= sizeof(buf)) {
 			return false;
 		}
+		len += tlen;
 	}
 
 	ZVAL_STRINGL(result, buf, len);

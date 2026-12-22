@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Scalar INTERVAL fetches format nonzero month components as years and
+  remaining months without a DuckDB string cast. Querying and fetching 65,536
+  nullable contract-period rows with IDs and depots took 23.73 ms instead of
+  107.51 ms on AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28, DuckDB 1.5.3), with
+  byte-identical results.
 - Scalar INTERVAL fetches format nonzero day counts directly when the month
   component is zero, preserving the same strings. Fetching 65,536 shipment
   rows with an ID, depot, and nullable elapsed interval took 9.54 ms instead
