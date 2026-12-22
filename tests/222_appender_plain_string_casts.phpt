@@ -1,13 +1,13 @@
 --TEST--
-pdo_duckdb: Appender skips the CAST probe only for plain integer, date and timestamp strings
+pdo_duckdb: Appender stores integer, date and timestamp strings, and probes the ones that do not cast
 --EXTENSIONS--
 pdo
 pdo_duckdb
 --FILE--
 <?php
-// Plain strings append without the probe. Strings just outside the plain
-// shapes still take the probe: castable ones append, and uncastable ones throw
-// the probe's error without invalidating the appender or its buffered rows.
+// Plain strings append directly. Strings just outside the plain shapes are cast
+// first: castable ones append, and uncastable ones throw the CAST probe's error
+// without invalidating the appender or its buffered rows.
 $cases = [
     ['TINYINT', ['99', '-99', '-0', '00', '-128', '127', '+1', '1e2'], ['128', '-129', '1e3']],
     ['SMALLINT', ['9999', '-9999', '-32768', '32767', '1.0', '1.'], ['32768', '1..']],

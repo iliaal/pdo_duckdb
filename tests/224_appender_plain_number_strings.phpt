@@ -1,13 +1,13 @@
 --TEST--
-pdo_duckdb: Appender skips the CAST probe only for plain DECIMAL, DOUBLE and FLOAT number strings
+pdo_duckdb: Appender stores DECIMAL, DOUBLE and FLOAT number strings, and probes the ones that do not cast
 --EXTENSIONS--
 pdo
 pdo_duckdb
 --FILE--
 <?php
-// Plain numbers append without the probe. Strings just outside the plain
-// shape still take the probe: castable ones append, and uncastable ones throw
-// the probe's error without invalidating the appender or its buffered rows.
+// Plain numbers append directly. Strings just outside the plain shape are cast
+// first: castable ones append, and uncastable ones throw the CAST probe's error
+// without invalidating the appender or its buffered rows.
 $cases = [
     ['DECIMAL(4,1)', ['999.9', '-999.9', '0', '-0', '0.5', '007.5', '12', '9.95', '.5', '5.', '+1.5', '1e2'],
         ['9999.9', '-9999', '999.95', '1.x', 'x.1', '1..5', '-', '.', '--1', '']],

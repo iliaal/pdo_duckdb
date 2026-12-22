@@ -44,7 +44,7 @@ static zend_class_entry *pdo_duckdb_ce; /* the Pdo\Duckdb PDO subclass */
 #define PDO_DUCKDB_CHK_FLOAT      4u /* DOUBLE -> FLOAT overflow */
 #define PDO_DUCKDB_CHK_NOT_STRING 5u /* BLOB takes only strings */
 #define PDO_DUCKDB_CHK_NESTED     6u /* nested columns take only arrays */
-#define PDO_DUCKDB_CHK_STR_PLAIN  7u /* probe unless pdo_duckdb_appender_plain_string() */
+#define PDO_DUCKDB_CHK_STR_PLAIN  7u /* cast unless pdo_duckdb_appender_plain_string() */
 #define PDO_DUCKDB_CHK_STR_CAST   8u /* append the cast value, not the string */
 #define PDO_DUCKDB_CHK_KINDS      5
 
@@ -248,7 +248,7 @@ static bool pdo_duckdb_appender_probe_sql(duckdb_type tid, duckdb_logical_type l
 		case DUCKDB_TYPE_DATE: kw = "DATE"; break;
 		case DUCKDB_TYPE_TIME: kw = "TIME"; break;
 		case DUCKDB_TYPE_TIME_NS: kw = "TIME_NS"; break;
-		case DUCKDB_TYPE_TIME_TZ: kw = "TIME_TZ"; break;
+		case DUCKDB_TYPE_TIME_TZ: kw = "TIMETZ"; break;
 		case DUCKDB_TYPE_TIMESTAMP: kw = "TIMESTAMP"; break;
 		case DUCKDB_TYPE_TIMESTAMP_S: kw = "TIMESTAMP_S"; break;
 		case DUCKDB_TYPE_TIMESTAMP_MS: kw = "TIMESTAMP_MS"; break;
@@ -742,7 +742,7 @@ static bool pdo_duckdb_appender_plain_number(const char *s, size_t len, size_t m
  * YYYY-MM-DD HH:MM:SS timestamps, optionally followed by a point and fraction
  * digits. DECIMAL(w,s) takes plain numbers with at most w-s integer and s
  * fraction digits, so nothing rounds; DOUBLE and FLOAT take at most 38 integer
- * digits, below FLOAT's 3.4e38. Any other string still takes the probe. */
+ * digits, below FLOAT's 3.4e38. Any other string is cast first. */
 static bool pdo_duckdb_appender_plain_string(duckdb_type tid, duckdb_logical_type lt,
 	const char *s, size_t len)
 {
@@ -779,19 +779,24 @@ static bool pdo_duckdb_appender_plain_string(duckdb_type tid, duckdb_logical_typ
 	return len >= 1 && len <= max_digits && pdo_duckdb_appender_digits(s, len);
 }
 
-/* DuckDB's string append drops a TIMESTAMPTZ offset and has no INTERVAL cast. */
+/* At the edges of their ranges, DuckDB 1.5 casts some strings to TIMESTAMP_S,
+ * TIMESTAMP_MS and TIMESTAMP_NS values that it can't read back. The CAST probe
+ * rejects those, so these types keep it there. */
 static bool pdo_duckdb_appender_casts_strings(duckdb_type tid)
 {
-	return tid == DUCKDB_TYPE_TIMESTAMP_TZ || tid == DUCKDB_TYPE_INTERVAL
 #ifdef HAVE_DUCKDB_V2
-		|| tid == DUCKDB_TYPE_TIMESTAMP_TZ_NS
+	(void)tid;
+	return true;
+#else
+	return tid != DUCKDB_TYPE_TIMESTAMP_S && tid != DUCKDB_TYPE_TIMESTAMP_MS
+		&& tid != DUCKDB_TYPE_TIMESTAMP_NS;
 #endif
-		;
 }
 
 /* Casts through a one-element list, as nested columns do, so a bad string
  * returns NULL instead of invalidating the appender. DuckDB's value functions
- * pass a NULL value through. */
+ * pass a NULL value through. The cast also applies a TIMESTAMPTZ offset and
+ * reads an INTERVAL, which DuckDB's string append does not. */
 static duckdb_value pdo_duckdb_appender_cast_string(duckdb_logical_type lt, const zend_string *s)
 {
 	duckdb_value text = duckdb_create_varchar_length(ZSTR_VAL(s), (idx_t)ZSTR_LEN(s));
@@ -1696,11 +1701,6 @@ static bool pdo_duckdb_appender_append_row(pdo_duckdb_appender *a, zval *args, u
 							break;
 						}
 						ZEND_FALLTHROUGH;
-					case PDO_DUCKDB_CHK_PROBE:
-						if (!pdo_duckdb_appender_probe_row_value(a, i, v, NULL)) {
-							return false;
-						}
-						break;
 					case PDO_DUCKDB_CHK_STR_CAST:
 						if (!pdo_duckdb_appender_row_values_init(&built, built_out, argc)) {
 							return false;
@@ -1708,6 +1708,11 @@ static bool pdo_duckdb_appender_append_row(pdo_duckdb_appender *a, zval *args, u
 						built[i] = pdo_duckdb_appender_cast_string(a->col_types[i], Z_STR_P(v));
 						/* The probe explains a failure, or resolves a named zone. */
 						if (!built[i] && !pdo_duckdb_appender_probe_row_value(a, i, v, &built[i])) {
+							return false;
+						}
+						break;
+					case PDO_DUCKDB_CHK_PROBE:
+						if (!pdo_duckdb_appender_probe_row_value(a, i, v, NULL)) {
 							return false;
 						}
 						break;
