@@ -45,6 +45,7 @@ static zend_class_entry *pdo_duckdb_ce; /* the Pdo\Duckdb PDO subclass */
 #define PDO_DUCKDB_CHK_NOT_STRING 5u /* BLOB takes only strings */
 #define PDO_DUCKDB_CHK_NESTED     6u /* nested columns take only arrays */
 #define PDO_DUCKDB_CHK_STR_PLAIN  7u /* probe unless pdo_duckdb_appender_plain_string() */
+#define PDO_DUCKDB_CHK_STR_CAST   8u /* append the cast value, not the string */
 #define PDO_DUCKDB_CHK_KINDS      5
 
 typedef struct {
@@ -291,9 +292,33 @@ static duckdb_prepared_statement pdo_duckdb_appender_prepare_probe(pdo_duckdb_db
 	return probe;
 }
 
+/* The instant a TIMESTAMPTZ or TIMESTAMPTZ_NS probe cast to, or NULL. */
+static duckdb_value pdo_duckdb_appender_probe_instant(duckdb_result *res)
+{
+	duckdb_value value = NULL;
+	duckdb_type tid = duckdb_column_type(res, 0);
+	duckdb_data_chunk chunk = duckdb_fetch_chunk(*res);
+	void *data;
+
+	if (!chunk) {
+		return NULL;
+	}
+	data = duckdb_vector_get_data(duckdb_data_chunk_get_vector(chunk, 0));
+	if (tid == DUCKDB_TYPE_TIMESTAMP_TZ) {
+		value = duckdb_create_timestamp_tz(*(duckdb_timestamp *)data);
+	}
+#ifdef HAVE_DUCKDB_V2
+	if (tid == DUCKDB_TYPE_TIMESTAMP_TZ_NS) {
+		value = duckdb_create_timestamp_tz_ns(*(duckdb_timestamp_ns *)data);
+	}
+#endif
+	duckdb_destroy_data_chunk(&chunk);
+	return value;
+}
+
 /* On failure stores an emalloc'd detail in *errp. */
 static bool pdo_duckdb_appender_probe_value(pdo_duckdb_db_handle *H,
-	duckdb_prepared_statement probe, zval *v, char **errp)
+	duckdb_prepared_statement probe, zval *v, duckdb_value *instant, char **errp)
 {
 	duckdb_result res = {0};
 	duckdb_state bst;
@@ -334,6 +359,9 @@ static bool pdo_duckdb_appender_probe_value(pdo_duckdb_db_handle *H,
 		duckdb_destroy_result(&res);
 		pdo_duckdb_instance_unlock(H);
 		return false;
+	}
+	if (instant) {
+		*instant = pdo_duckdb_appender_probe_instant(&res);
 	}
 	duckdb_destroy_result(&res);
 	pdo_duckdb_instance_unlock(H);
@@ -751,6 +779,30 @@ static bool pdo_duckdb_appender_plain_string(duckdb_type tid, duckdb_logical_typ
 	return len >= 1 && len <= max_digits && pdo_duckdb_appender_digits(s, len);
 }
 
+/* DuckDB's string append drops a TIMESTAMPTZ offset and has no INTERVAL cast. */
+static bool pdo_duckdb_appender_casts_strings(duckdb_type tid)
+{
+	return tid == DUCKDB_TYPE_TIMESTAMP_TZ || tid == DUCKDB_TYPE_INTERVAL
+#ifdef HAVE_DUCKDB_V2
+		|| tid == DUCKDB_TYPE_TIMESTAMP_TZ_NS
+#endif
+		;
+}
+
+/* Casts through a one-element list, as nested columns do, so a bad string
+ * returns NULL instead of invalidating the appender. DuckDB's value functions
+ * pass a NULL value through. */
+static duckdb_value pdo_duckdb_appender_cast_string(duckdb_logical_type lt, const zend_string *s)
+{
+	duckdb_value text = duckdb_create_varchar_length(ZSTR_VAL(s), (idx_t)ZSTR_LEN(s));
+	duckdb_value list = duckdb_create_list_value(lt, &text, 1);
+	duckdb_value value = duckdb_get_list_child(list, 0);
+
+	duckdb_destroy_value(&list);
+	duckdb_destroy_value(&text);
+	return value;
+}
+
 /* A failed native append invalidates the appender and discards every row it
  * has buffered, so each scalar DuckDB might refuse to cast is checked first.
  * Planned once per column to keep appendRow() to a table lookup. */
@@ -774,7 +826,8 @@ static void pdo_duckdb_appender_plan_checks(pdo_duckdb_appender *a, idx_t c)
 		*s = PDO_DUCKDB_CHK_NONE;
 		return;
 	}
-	*s = probe && pdo_duckdb_appender_has_plain_strings(tid) ? PDO_DUCKDB_CHK_STR_PLAIN : other;
+	*s = probe && pdo_duckdb_appender_has_plain_strings(tid) ? PDO_DUCKDB_CHK_STR_PLAIN
+		: probe && pdo_duckdb_appender_casts_strings(tid) ? PDO_DUCKDB_CHK_STR_CAST : other;
 	switch (tid) {
 		/* Non-string scalars always cast to these targets. */
 		case DUCKDB_TYPE_BOOLEAN:
@@ -1552,11 +1605,12 @@ static duckdb_value pdo_duckdb_build_value(zval *z, const pdo_duckdb_nested_rend
  * undefined out-of-range double -> float conversion in C. */
 #define PDO_DUCKDB_FLOAT_ROUNDS_TO_INF 0x1.ffffffp+127
 
-static bool pdo_duckdb_appender_probe_row_value(pdo_duckdb_appender *a, uint32_t i, zval *v)
+static bool pdo_duckdb_appender_probe_row_value(pdo_duckdb_appender *a, uint32_t i, zval *v,
+	duckdb_value *instant)
 {
 	char *perr = NULL;
 
-	if (pdo_duckdb_appender_probe_value(a->H, a->col_probes[i], v, &perr)) {
+	if (pdo_duckdb_appender_probe_value(a->H, a->col_probes[i], v, instant, &perr)) {
 		return true;
 	}
 	if (!EG(exception)) {
@@ -1577,6 +1631,16 @@ static void pdo_duckdb_appender_row_values_free(duckdb_value *built, uint32_t co
 		}
 		efree(built);
 	}
+}
+
+static bool pdo_duckdb_appender_row_values_init(duckdb_value **built,
+	duckdb_value *volatile *built_out, uint32_t count)
+{
+	if (!*built) {
+		*built = pdo_duckdb_appender_calloc(count, sizeof(duckdb_value));
+		*built_out = *built;
+	}
+	return *built && !PDO_DUCKDB_HAS_OOM();
 }
 
 static bool pdo_duckdb_appender_append_row(pdo_duckdb_appender *a, zval *args, uint32_t argc,
@@ -1622,7 +1686,7 @@ static bool pdo_duckdb_appender_append_row(pdo_duckdb_appender *a, zval *args, u
 						if (d >= a->col_num_bounds[i * 2] && d <= a->col_num_bounds[i * 2 + 1]) {
 							break;
 						}
-						if (!pdo_duckdb_appender_probe_row_value(a, i, v)) {
+						if (!pdo_duckdb_appender_probe_row_value(a, i, v, NULL)) {
 							return false;
 						}
 						break;
@@ -1633,7 +1697,17 @@ static bool pdo_duckdb_appender_append_row(pdo_duckdb_appender *a, zval *args, u
 						}
 						ZEND_FALLTHROUGH;
 					case PDO_DUCKDB_CHK_PROBE:
-						if (!pdo_duckdb_appender_probe_row_value(a, i, v)) {
+						if (!pdo_duckdb_appender_probe_row_value(a, i, v, NULL)) {
+							return false;
+						}
+						break;
+					case PDO_DUCKDB_CHK_STR_CAST:
+						if (!pdo_duckdb_appender_row_values_init(&built, built_out, argc)) {
+							return false;
+						}
+						built[i] = pdo_duckdb_appender_cast_string(a->col_types[i], Z_STR_P(v));
+						/* The probe explains a failure, or resolves a named zone. */
+						if (!built[i] && !pdo_duckdb_appender_probe_row_value(a, i, v, &built[i])) {
 							return false;
 						}
 						break;
@@ -1652,12 +1726,8 @@ static bool pdo_duckdb_appender_append_row(pdo_duckdb_appender *a, zval *args, u
 				break;
 			case IS_ARRAY:
 			case IS_OBJECT:
-				if (!built) {
-					built = pdo_duckdb_appender_calloc(argc, sizeof(duckdb_value));
-					*built_out = built;
-					if (!built || PDO_DUCKDB_HAS_OOM()) {
-						return false;
-					}
+				if (!pdo_duckdb_appender_row_values_init(&built, built_out, argc)) {
+					return false;
 				}
 				built[i] = pdo_duckdb_build_value(v, a->col_desc[i], i + 1, 0);
 				if (!built[i]) {

@@ -251,6 +251,10 @@ timestamps with an optional fraction, and plain numbers such as `-12.50`
 integer digits for `DOUBLE` and `FLOAT`). This covers invalid strings
 (e.g. `'not-a-date'` into `DATE`), uncastable booleans and numbers, and numeric
 overflow. It doesn't check `VARCHAR` strings for valid UTF-8 (see below).
+A string for a top-level `TIMESTAMPTZ` or `TIMESTAMPTZ_NS` column stores the
+instant its offset (`+05:30`, `Z`) or time zone name gives. Without either it is
+read as UTC, while an SQL `CAST` uses the session `TimeZone`. Nested columns
+take offsets and `UTC`, but another zone name throws a `ValueError`.
 `BLOB` columns accept only strings or `null`; other scalars throw `TypeError`.
 Cast-probe failures and finite overflow in a top-level `FLOAT` column throw
 `PDOException("Failed to append value: …")`, preserving the appender and its

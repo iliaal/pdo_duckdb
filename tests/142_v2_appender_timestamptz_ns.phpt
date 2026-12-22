@@ -17,6 +17,7 @@ $ap = $db->duckdbAppender('t');
 $ap->appendRow(1, '2020-01-01 00:00:00.123456789+02', ['2020-01-01 00:00:00.5+00', null], ['t' => 'infinity']);
 $ap->appendRow(2, '1969-12-31 23:59:59.999999999+00', [], ['t' => null]);
 $ap->appendRow(3, null, null, null);
+$ap->appendRow(4, '2020-07-01 12:00:00.000000001 Europe/Paris', null, null);
 
 // Each rejected scalar fails before the native append, so the appender and
 // its buffered rows survive.
@@ -51,3 +52,4 @@ struct bad string: ValueError: Pdo\Duckdb\Appender::appendRow(): argument #4 cou
 [1,"2019-12-31 22:00:00.123456789+00","['2020-01-01 00:00:00.5+00', NULL]","{'t': infinity}"]
 [2,"1969-12-31 23:59:59.999999999+00","[]","{'t': NULL}"]
 [3,null,null,null]
+[4,"2020-07-01 10:00:00.000000001+00",null,null]
