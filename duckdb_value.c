@@ -570,6 +570,8 @@ static zend_result pdo_duckdb_value_native_impl(pdo_duckdb_value_context *contex
 					idx_t index = offset + i;
 					if (child_validity && !duckdb_validity_row_is_valid(child_validity, index)) {
 						ZVAL_NULL(&frame->item);
+					} else if (leaf_type == DUCKDB_TYPE_BOOLEAN) {
+						ZVAL_LONG(&frame->item, ((const bool *)data)[index] ? 1 : 0);
 					} else if (leaf_type == DUCKDB_TYPE_SMALLINT) {
 						ZVAL_LONG(&frame->item, ((const int16_t *)data)[index]);
 					} else if (leaf_type == DUCKDB_TYPE_INTEGER) {
