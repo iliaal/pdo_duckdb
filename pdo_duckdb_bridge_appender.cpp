@@ -218,3 +218,20 @@ extern "C" pdd_bridge_status pdd_bridge_appender_create(duckdb_connection connec
         *out = reinterpret_cast<duckdb_appender>(wrapper.release());
     });
 }
+
+extern "C" pdd_bridge_status pdd_bridge_appender_cast(duckdb_value input, duckdb_logical_type type,
+    duckdb_value *out, pdd_bridge_error *error) {
+    if (out) {
+        *out = nullptr;
+    }
+    return pdd_bridge::guard(error, [&]() {
+        pdd_bridge::require(input != nullptr && type != nullptr && out != nullptr, "Missing Appender cast argument");
+        try {
+            auto value = reinterpret_cast<duckdb::Value *>(input)->DefaultCastAs(
+                *reinterpret_cast<duckdb::LogicalType *>(type));
+            *out = reinterpret_cast<duckdb_value>(std::make_unique<duckdb::Value>(std::move(value)).release());
+        } catch (const std::exception &exception) {
+            throw std::runtime_error(duckdb::ErrorData(exception).RawMessage());
+        }
+    });
+}
