@@ -29,6 +29,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Native structured fetches read flat `BOOLEAN` elements directly for
+  nonempty LIST and fixed ARRAY values, preserving integer 1/0 and nulls.
+  Querying and fetching 8,192 shipment rows with IDs, scalar flags, a
+  32-element nullable Boolean list and a four-element Boolean array took
+  41.52 ms instead of 55.16 ms on AMD EPYC 9V74 Linux x86-64 (PHP
+  8.4.28, DuckDB 2.0.1, one thread), with identical values.
 - Scalar INTERVAL fetches format nonzero month components as years and
   remaining months without a DuckDB string cast. Querying and fetching 65,536
   nullable contract-period rows with IDs and depots took 23.73 ms instead of

@@ -34,14 +34,17 @@ int main() {
     const auto floating_value = duckdb::Value::DOUBLE(0.125);
     const auto integer_value = duckdb::Value::INTEGER(-123);
     const auto byte_value = duckdb::Value::TINYINT(-123);
+    const auto bool_value = duckdb::Value::BOOLEAN(true);
 #if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
     duckdb::Vector floating_constant(floating_value, duckdb::count_t(4));
     duckdb::Vector integer_constant(integer_value, duckdb::count_t(4));
     duckdb::Vector byte_constant(byte_value, duckdb::count_t(4));
+    duckdb::Vector bool_constant(bool_value, duckdb::count_t(4));
 #else
     duckdb::Vector floating_constant(floating_value);
     duckdb::Vector integer_constant(integer_value);
     duckdb::Vector byte_constant(byte_value);
+    duckdb::Vector bool_constant(bool_value);
 #endif
     REQUIRE(floating_constant.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR);
 
@@ -59,6 +62,7 @@ int main() {
     const auto booleans = duckdb_data_chunk_get_vector(chunk, 0);
     const auto unsigned_ints = duckdb_data_chunk_get_vector(chunk, 1);
     const auto doubles = duckdb_data_chunk_get_vector(chunk, 2);
+    static_cast<bool *>(duckdb_vector_get_data(booleans))[0] = false;
     static_cast<bool *>(duckdb_vector_get_data(booleans))[1] = true;
     static_cast<uint32_t *>(duckdb_vector_get_data(unsigned_ints))[1] = UINT32_MAX;
     REQUIRE(pdd_bridge_value_flat_integer(booleans, 1, &number) && number == 1);
@@ -68,6 +72,10 @@ int main() {
     static_cast<double *>(duckdb_vector_get_data(doubles))[1] = 0.125;
     static_cast<float *>(duckdb_vector_get_data(floats))[1] = 0.1f;
     const void *data = nullptr;
+    REQUIRE(pdd_bridge_value_flat_numeric_data(booleans, &data) == DUCKDB_TYPE_BOOLEAN);
+    REQUIRE(!static_cast<const bool *>(data)[0] && static_cast<const bool *>(data)[1]);
+    REQUIRE(pdd_bridge_value_flat_numeric_data(reinterpret_cast<duckdb_vector>(&bool_constant), &data)
+            == DUCKDB_TYPE_INVALID && !data);
     REQUIRE(pdd_bridge_value_flat_numeric_data(doubles, &data) == DUCKDB_TYPE_DOUBLE);
     REQUIRE(static_cast<const double *>(data)[1] == 0.125);
     REQUIRE(pdd_bridge_value_flat_numeric_data(unsigned_ints, &data) == DUCKDB_TYPE_INVALID && !data);
