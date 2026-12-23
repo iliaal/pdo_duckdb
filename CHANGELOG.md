@@ -39,6 +39,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with sparsely populated optional text and binary columns lowered peak PHP
   heap growth from 26,140,160 to 18,767,456 bytes on AMD EPYC 9V74 Linux
   x86-64 (PHP 8.4.28, DuckDB 2.0.1), with byte-identical results.
+- Scalar VARCHAR and BLOB fetches reuse identical 8–64 byte strings in
+  four bounded per-result slots. Fetching 65,536 shipment rows with
+  recurring statuses and binary metadata lowered peak PHP heap growth from
+  21,289,960 to 15,306,808 bytes on AMD EPYC 9V74 Linux x86-64 (PHP
+  8.4.28, DuckDB 1.5.3); output is unchanged.
 - Native structured fetches read flat `TINYINT` and `UTINYINT` elements
   directly for nonempty LIST and fixed ARRAY values. On AMD EPYC 9V74
   Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1), querying and fetching 8,192

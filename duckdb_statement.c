@@ -533,6 +533,12 @@ static void pdo_duckdb_stmt_clear_converted_row(pdo_duckdb_stmt *S, bool release
 
 static void pdo_duckdb_stmt_reset_result(pdo_duckdb_stmt *S)
 {
+	for (size_t i = 0; i < sizeof(S->scalar_text_cache) / sizeof(S->scalar_text_cache[0]); i++) {
+		if (S->scalar_text_cache[i]) {
+			zend_string_release(S->scalar_text_cache[i]);
+			S->scalar_text_cache[i] = NULL;
+		}
+	}
 	pdo_duckdb_stmt_clear_converted_row(S, true);
 	S->has_canonical_cols = false;
 	S->has_varchar_cols = false;
@@ -3432,6 +3438,23 @@ static int pdo_duckdb_stmt_get_col(
 			size_t len = duckdb_string_t_length(s);
 			if (UNEXPECTED(len == 0)) {
 				ZVAL_EMPTY_STRING(result);
+			} else if (len >= 8 && len <= 64) {
+				const char *bytes = duckdb_string_t_data(&s);
+				zend_string **slot = &S->scalar_text_cache[(unsigned int)colno & 3];
+				zend_string *previous = *slot;
+
+				if (previous && ZSTR_LEN(previous) == len
+						&& memcmp(ZSTR_VAL(previous), bytes, len) == 0) {
+					ZVAL_STR_COPY(result, previous);
+				} else {
+					ZVAL_STRINGL(result, bytes, len);
+					if (!PDO_DUCKDB_HAS_OOM()) {
+						if (previous) {
+							zend_string_release(previous);
+						}
+						*slot = zend_string_copy(Z_STR_P(result));
+					}
+				}
 			} else {
 				ZVAL_STRINGL(result, duckdb_string_t_data(&s), len);
 			}
