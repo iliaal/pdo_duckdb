@@ -1654,6 +1654,17 @@ static void pdo_duckdb_write_uuid(char *out, duckdb_uhugeint value)
 	pdo_duckdb_write_uuid_hex(out + 24, value.lower, 12);
 }
 
+/* Seconds/milliseconds outside the microsecond range (including infinities)
+ * retain the generic DuckDB renderer. Bound the multiply before doing it. */
+static bool pdo_duckdb_scaled_timestamp(int64_t value, int64_t scale, duckdb_timestamp *out)
+{
+	if (value < INT64_MIN / scale || value > INT64_MAX / scale) {
+		return false;
+	}
+	out->micros = value * scale;
+	return true;
+}
+
 static bool pdo_duckdb_fast_col_to_string(duckdb_type tid, duckdb_logical_type lt, void *data, idx_t row, zval *result)
 {
 	char buf[64];
@@ -1713,12 +1724,22 @@ static bool pdo_duckdb_fast_col_to_string(duckdb_type tid, duckdb_logical_type l
 			ZVAL_STRINGL(result, buf, len);
 			return true;
 		}
+		case DUCKDB_TYPE_TIMESTAMP_S:
+		case DUCKDB_TYPE_TIMESTAMP_MS:
 		case DUCKDB_TYPE_TIMESTAMP:
 		case DUCKDB_TYPE_TIMESTAMP_TZ: {
-			duckdb_timestamp ts = ((duckdb_timestamp *)data)[row];
+			duckdb_timestamp ts;
 			duckdb_timestamp_struct parts;
 			size_t dlen;
 
+			if (tid == DUCKDB_TYPE_TIMESTAMP_S || tid == DUCKDB_TYPE_TIMESTAMP_MS) {
+				int64_t scale = tid == DUCKDB_TYPE_TIMESTAMP_S ? INT64_C(1000000) : INT64_C(1000);
+				if (!pdo_duckdb_scaled_timestamp(((int64_t *)data)[row], scale, &ts)) {
+					return false;
+				}
+			} else {
+				ts = ((duckdb_timestamp *)data)[row];
+			}
 			if (!duckdb_is_finite_timestamp(ts)) {
 				return false;
 			}

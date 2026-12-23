@@ -135,6 +135,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `INTERVAL` values. On Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1),
   `fetchAll()` for 65,536 log rows with two fractional timestamp columns
   took 15.59 ms instead of 18.41 ms. The strings are unchanged.
+- Scalar non-NULL `TIMESTAMP_S` and `TIMESTAMP_MS` fetches use the existing
+  timestamp string formatter when the value fits in signed microseconds and
+  has a positive calendar year. Infinities, BC years and out-of-range values
+  retain DuckDB's generic formatter. On AMD EPYC 9V74 Linux x86-64 (PHP
+  8.4.28, DuckDB 2.0.1, one thread), querying and fetching 16,384 shipment
+  rows with an ID, depot and two nullable timestamp columns took 32.73 ms
+  instead of 113.96 ms (9/9 faster confirmation pairs). Returned strings
+  are unchanged.
 - Faster fetching of top-level `TIME`, `TIME_NS`, `TIMETZ`, `TIMESTAMP`, and
   `TIMESTAMPTZ` columns by writing two-digit clock fields directly. Returned
   strings are unchanged.
