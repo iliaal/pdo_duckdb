@@ -139,8 +139,8 @@ typedef struct {
 	bool native_structures;
 	zval *row_values;
 	zval *row_canonical;
-	/* Bounded per-result reuse for recurring short scalar strings. */
-	zend_string *scalar_text_cache[4];
+	/* Four two-entry MRU buckets for short scalar strings, indexed by colno & 3. */
+	zend_string *scalar_text_cache[8];
 	idx_t row_value_count;
 	bool row_native;
 	bool has_canonical_cols; /* result contains columns with eager canonical conversion */
