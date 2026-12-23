@@ -243,12 +243,10 @@ the appender or its connection is destroyed:
 Soft validation failures (`ValueError`/`TypeError` for arity, types, ranges)
 leave the appender live so you can retry the row. Scalar cast validation also
 runs before any native append touches the row, using range checks or a prepared
-`CAST` probe where the target type supports one. Strings that always cast skip
-the probe: decimal integers with few enough digits that any value fits the
-column type (9 for `INTEGER`), `YYYY-MM-DD` dates, `YYYY-MM-DD HH:MM:SS`
-timestamps with an optional fraction, and plain numbers such as `-12.50`
-(at most w-s integer and s fraction digits for `DECIMAL(w,s)`, at most 38
-integer digits for `DOUBLE` and `FLOAT`). This covers invalid strings
+`CAST` probe where the target type supports one. For those types `appendRow()`
+casts a string directly and runs the probe only when that cast fails. On DuckDB
+1.5, `TIMESTAMP_S`, `TIMESTAMP_MS` and `TIMESTAMP_NS` strings take the slower
+probe every time. This covers invalid strings
 (e.g. `'not-a-date'` into `DATE`), uncastable booleans and numbers, and numeric
 overflow. It doesn't check `VARCHAR` strings for valid UTF-8 (see below).
 A string for a top-level `TIMESTAMPTZ` or `TIMESTAMPTZ_NS` column stores the
