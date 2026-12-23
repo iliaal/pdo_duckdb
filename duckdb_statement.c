@@ -3440,19 +3440,26 @@ static int pdo_duckdb_stmt_get_col(
 				ZVAL_EMPTY_STRING(result);
 			} else if (len >= 8 && len <= 64) {
 				const char *bytes = duckdb_string_t_data(&s);
-				zend_string **slot = &S->scalar_text_cache[(unsigned int)colno & 3];
-				zend_string *previous = *slot;
+				zend_string **slot = &S->scalar_text_cache[((unsigned int)colno & 3) * 2];
+				zend_string *previous = slot[0];
+				zend_string *older = slot[1];
 
 				if (previous && ZSTR_LEN(previous) == len
 						&& memcmp(ZSTR_VAL(previous), bytes, len) == 0) {
 					ZVAL_STR_COPY(result, previous);
+				} else if (older && ZSTR_LEN(older) == len
+						&& memcmp(ZSTR_VAL(older), bytes, len) == 0) {
+					ZVAL_STR_COPY(result, older);
+					slot[0] = older;
+					slot[1] = previous;
 				} else {
 					ZVAL_STRINGL(result, bytes, len);
 					if (!PDO_DUCKDB_HAS_OOM()) {
-						if (previous) {
-							zend_string_release(previous);
+						if (older) {
+							zend_string_release(older);
 						}
-						*slot = zend_string_copy(Z_STR_P(result));
+						slot[1] = previous;
+						slot[0] = zend_string_copy(Z_STR_P(result));
 					}
 				}
 			} else {
