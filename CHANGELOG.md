@@ -94,6 +94,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with 32 alarms per list and four flags per array took 3.62 ms instead of
   4.65 ms on AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1).
   Strings are unchanged.
+- With native structures enabled and fetch stringification disabled, copy
+  non-NULL flat VARCHAR (excluding JSON) and BLOB leaves directly into PHP
+  strings rather than boxing them first. Querying and fetching 4,096 shipment
+  rows with nullable text lists, fixed text arrays and binary lists took
+  87.17 ms instead of 118.29 ms on AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28,
+  DuckDB 2.0.1); native and default string results are unchanged.
 - Fast string rendering of LIST and ARRAY values with 16-, 32-, or 64-bit
   DECIMAL elements reuses cached width and scale without allocating a PHP
   string for each cell. Querying and fetching 16,384 invoice rows with

@@ -601,6 +601,17 @@ pdd_bridge_status pdd_bridge_value_string(const pdd_bridge_value *value, pdd_bri
     });
 }
 
+bool pdd_bridge_value_flat_string(duckdb_vector vector, idx_t row, const char **data, size_t *length) {
+    const auto &v = *reinterpret_cast<const duckdb::Vector *>(vector);
+    if (v.GetVectorType() != duckdb::VectorType::FLAT_VECTOR) return false;
+    const auto type = v.GetType().id();
+    if (type != duckdb::LogicalTypeId::VARCHAR && type != duckdb::LogicalTypeId::BLOB) return false;
+    const auto &text = duckdb::FlatVector::GetData<duckdb::string_t>(v)[row];
+    *data = text.GetData();
+    *length = text.GetSize();
+    return true;
+}
+
 pdd_bridge_status pdd_bridge_value_render_pdo(const pdd_bridge_value *value, duckdb_connection connection,
                                               pdd_bridge_bytes *out, bool *is_null, pdd_bridge_error *error) {
     if (out) { *out = {}; }
