@@ -536,6 +536,13 @@ static zend_result pdo_duckdb_value_native_impl(pdo_duckdb_value_context *contex
 		}
 		pdd_bridge_bytes_free(&frame->bytes[0]);
 	}
+	if (type == DUCKDB_TYPE_VARCHAR || type == DUCKDB_TYPE_BLOB) {
+		const char *data;
+		size_t length;
+		if (pdd_bridge_value_flat_string(vector, row, &data, &length)) {
+			return pdo_duckdb_value_set_string(out, data, length);
+		}
+	}
 	if (type == DUCKDB_TYPE_GEOMETRY) {
 		duckdb_string_t bytes = ((duckdb_string_t *)duckdb_vector_get_data(vector))[row];
 		return pdo_duckdb_value_geometry(context, (const unsigned char *)duckdb_string_t_data(&bytes),
