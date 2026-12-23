@@ -13,6 +13,10 @@ pdd_bridge_status pdd_bridge_appender_create(duckdb_connection connection,
     const pdd_bridge_bytes *schema_segments, size_t schema_count, pdd_bridge_bytes table,
     duckdb_appender *out, pdd_bridge_error *error);
 
+/* The cast a native append applies, without an appender to invalidate. Free out with duckdb_destroy_value(). */
+pdd_bridge_status pdd_bridge_appender_cast(duckdb_value input, duckdb_logical_type type,
+    duckdb_value *out, pdd_bridge_error *error);
+
 #ifdef __cplusplus
 }
 #endif

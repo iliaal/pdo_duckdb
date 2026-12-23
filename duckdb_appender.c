@@ -46,6 +46,8 @@ static zend_class_entry *pdo_duckdb_ce; /* the Pdo\Duckdb PDO subclass */
 #define PDO_DUCKDB_CHK_NESTED     6u /* nested columns take only arrays */
 #define PDO_DUCKDB_CHK_STR_PLAIN  7u /* cast unless pdo_duckdb_appender_plain_string() */
 #define PDO_DUCKDB_CHK_STR_CAST   8u /* append the cast value, not the string */
+#define PDO_DUCKDB_CHK_UTF8       9u /* the string must be valid UTF-8 */
+#define PDO_DUCKDB_CHK_CAST      10u /* no probe: append the bridge's cast value */
 #define PDO_DUCKDB_CHK_KINDS      5
 
 typedef struct {
@@ -54,16 +56,21 @@ typedef struct {
 	pdd_bridge_bytes *names;
 } pdo_duckdb_appender_desc;
 
-static void pdo_duckdb_appender_bridge_error(pdd_bridge_error *error)
+static void pdo_duckdb_appender_bridge_throw(pdd_bridge_error *error, const char *what)
 {
 	zend_try {
-		zend_throw_exception_ex(php_pdo_get_exception(), 0, "Pdo\\Duckdb\\Appender: %s",
+		zend_throw_exception_ex(php_pdo_get_exception(), 0, "%s: %s", what,
 			error->data ? error->data : "unable to construct DuckDB value");
 	} zend_catch {
 		pdd_bridge_error_free(error);
 		zend_bailout();
 	} zend_end_try();
 	pdd_bridge_error_free(error);
+}
+
+static void pdo_duckdb_appender_bridge_error(pdd_bridge_error *error)
+{
+	pdo_duckdb_appender_bridge_throw(error, "Pdo\\Duckdb\\Appender");
 }
 
 static void pdo_duckdb_appender_report(duckdb_error_data ed, const char *what, bool warning)
@@ -815,10 +822,8 @@ static void pdo_duckdb_appender_plan_checks(pdo_duckdb_appender *a, idx_t c)
 {
 	unsigned char *chk = &a->col_checks[c * PDO_DUCKDB_CHK_KINDS];
 	duckdb_type tid = a->col_type_ids[c];
-	bool probe = a->col_probes[c] != NULL;
-	bool bounded = probe && pdo_duckdb_appender_num_bounds(tid, a->col_types[c],
+	bool bounded = pdo_duckdb_appender_num_bounds(tid, a->col_types[c],
 		&a->col_num_bounds[c * 2]);
-	unsigned char other = probe ? PDO_DUCKDB_CHK_PROBE : PDO_DUCKDB_CHK_NONE;
 	unsigned char *b = &chk[0], *l = &chk[IS_LONG - IS_FALSE];
 	unsigned char *d = &chk[IS_DOUBLE - IS_FALSE], *s = &chk[IS_STRING - IS_FALSE];
 
@@ -831,8 +836,18 @@ static void pdo_duckdb_appender_plan_checks(pdo_duckdb_appender *a, idx_t c)
 		*s = PDO_DUCKDB_CHK_NONE;
 		return;
 	}
-	*s = probe && pdo_duckdb_appender_has_plain_strings(tid) ? PDO_DUCKDB_CHK_STR_PLAIN
-		: probe && pdo_duckdb_appender_casts_strings(tid) ? PDO_DUCKDB_CHK_STR_CAST : other;
+	if (tid == DUCKDB_TYPE_VARCHAR) {
+		/* Every scalar casts to VARCHAR, but a flush refuses invalid UTF-8. */
+		memset(chk, PDO_DUCKDB_CHK_NONE, PDO_DUCKDB_CHK_KINDS);
+		*s = PDO_DUCKDB_CHK_UTF8;
+		return;
+	}
+	if (!a->col_probes[c]) {
+		memset(chk, PDO_DUCKDB_CHK_CAST, PDO_DUCKDB_CHK_KINDS);
+		return;
+	}
+	*s = pdo_duckdb_appender_has_plain_strings(tid) ? PDO_DUCKDB_CHK_STR_PLAIN
+		: pdo_duckdb_appender_casts_strings(tid) ? PDO_DUCKDB_CHK_STR_CAST : PDO_DUCKDB_CHK_PROBE;
 	switch (tid) {
 		/* Non-string scalars always cast to these targets. */
 		case DUCKDB_TYPE_BOOLEAN:
@@ -847,7 +862,7 @@ static void pdo_duckdb_appender_plan_checks(pdo_duckdb_appender *a, idx_t c)
 		case DUCKDB_TYPE_BIGINT:
 		case DUCKDB_TYPE_HUGEINT:
 			*l = PDO_DUCKDB_CHK_NONE;
-			*b = *d = bounded ? PDO_DUCKDB_CHK_BOUNDS : other;
+			*b = *d = bounded ? PDO_DUCKDB_CHK_BOUNDS : PDO_DUCKDB_CHK_PROBE;
 			break;
 		case DUCKDB_TYPE_TINYINT:
 		case DUCKDB_TYPE_SMALLINT:
@@ -858,10 +873,10 @@ static void pdo_duckdb_appender_plan_checks(pdo_duckdb_appender *a, idx_t c)
 		case DUCKDB_TYPE_UBIGINT:
 		case DUCKDB_TYPE_UHUGEINT:
 			*l = PDO_DUCKDB_CHK_INT_RANGE;
-			*b = *d = bounded ? PDO_DUCKDB_CHK_BOUNDS : other;
+			*b = *d = bounded ? PDO_DUCKDB_CHK_BOUNDS : PDO_DUCKDB_CHK_PROBE;
 			break;
 		default:
-			*b = *l = *d = bounded ? PDO_DUCKDB_CHK_BOUNDS : other;
+			*b = *l = *d = bounded ? PDO_DUCKDB_CHK_BOUNDS : PDO_DUCKDB_CHK_PROBE;
 			break;
 	}
 	chk[IS_TRUE - IS_FALSE] = *b;
@@ -1196,6 +1211,46 @@ static duckdb_value pdo_duckdb_make_leaf(zval *z, duckdb_type tid, uint32_t argp
 	}
 }
 
+static void pdo_duckdb_appender_utf8_error(uint32_t argpos)
+{
+	zend_type_error("Pdo\\Duckdb\\Appender::appendRow(): argument #%u contains a string that is not valid UTF-8",
+		argpos);
+}
+
+static bool pdo_duckdb_appender_valid_utf8(const zend_string *s, uint32_t argpos)
+{
+	duckdb_error_data ed = duckdb_valid_utf8_check(ZSTR_VAL(s), (idx_t)ZSTR_LEN(s));
+
+	if (!ed) {
+		return true;
+	}
+	duckdb_destroy_error_data(&ed);
+	pdo_duckdb_appender_utf8_error(argpos);
+	return false;
+}
+
+/* The scalar cast to a column type that has no CAST probe, such as ENUM or
+ * UNION, or NULL with an exception. DUCKDB_TYPE_ANY builds the leaf unnarrowed,
+ * as the native append passes it, so only invalid UTF-8 returns no leaf. */
+static duckdb_value pdo_duckdb_appender_cast_scalar(pdo_duckdb_appender *a, uint32_t i, zval *v)
+{
+	pdd_bridge_error error = {0};
+	duckdb_value input = pdo_duckdb_make_leaf(v, DUCKDB_TYPE_ANY, i + 1);
+	duckdb_value value = NULL;
+	pdd_bridge_status status;
+
+	if (!input) {
+		pdo_duckdb_appender_utf8_error(i + 1);
+		return NULL;
+	}
+	status = pdd_bridge_appender_cast(input, a->col_types[i], &value, &error);
+	duckdb_destroy_value(&input);
+	if (status != PDD_BRIDGE_OK) {
+		pdo_duckdb_appender_bridge_throw(&error, "Failed to append value");
+	}
+	return value;
+}
+
 #define PDO_DUCKDB_APPENDER_MAX_DEPTH 128
 
 static void *pdo_duckdb_appender_calloc(size_t count, size_t size)
@@ -1420,8 +1475,7 @@ static duckdb_value pdo_duckdb_build_value_impl(zval *z, const pdo_duckdb_nested
 			 * unsupported type when it returned NULL without throwing.
 			 * duckdb_create_varchar_length returns NULL for invalid UTF-8. */
 			if (Z_TYPE_P(z) == IS_STRING && tid != DUCKDB_TYPE_BLOB) {
-				zend_type_error("Pdo\\Duckdb\\Appender::appendRow(): argument #%u contains a string that is not valid UTF-8",
-					argpos);
+				pdo_duckdb_appender_utf8_error(argpos);
 			} else {
 				zend_type_error("Pdo\\Duckdb\\Appender::appendRow(): argument #%u is of unsupported type %s",
 					argpos, zend_zval_value_name(z));
@@ -1713,6 +1767,20 @@ static bool pdo_duckdb_appender_append_row(pdo_duckdb_appender *a, zval *args, u
 						break;
 					case PDO_DUCKDB_CHK_PROBE:
 						if (!pdo_duckdb_appender_probe_row_value(a, i, v, NULL)) {
+							return false;
+						}
+						break;
+					case PDO_DUCKDB_CHK_UTF8:
+						if (!pdo_duckdb_appender_valid_utf8(Z_STR_P(v), i + 1)) {
+							return false;
+						}
+						break;
+					case PDO_DUCKDB_CHK_CAST:
+						if (!pdo_duckdb_appender_row_values_init(&built, built_out, argc)) {
+							return false;
+						}
+						built[i] = pdo_duckdb_appender_cast_scalar(a, i, v);
+						if (!built[i]) {
 							return false;
 						}
 						break;

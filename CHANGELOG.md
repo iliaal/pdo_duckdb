@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `1 day` now append; they failed and closed the appender.
 - `appendRow()` rejects an uncastable `TIMETZ` value without closing the
   appender. It lost every buffered row.
+- `appendRow()` rejects an uncastable `ENUM`, `UNION`, `BIGNUM` or `GEOMETRY`
+  value without closing the appender. It lost every buffered row.
+- `appendRow()` throws `TypeError` for invalid UTF-8 in a `VARCHAR` or `VARIANT`
+  column and keeps the buffered rows. For `VARCHAR` it accepted the row, and the
+  next `flush()` or `close()` lost every buffered row.
 
 ### Performance
 

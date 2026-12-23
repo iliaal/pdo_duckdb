@@ -248,16 +248,17 @@ casts a string directly and runs the probe only when that cast fails. On DuckDB
 1.5, `TIMESTAMP_S`, `TIMESTAMP_MS` and `TIMESTAMP_NS` strings take the slower
 probe every time. This covers invalid strings
 (e.g. `'not-a-date'` into `DATE`), uncastable booleans and numbers, and numeric
-overflow. It doesn't check `VARCHAR` strings for valid UTF-8 (see below).
+overflow. Types without a probe, such as `ENUM`, `UNION`, `BIGNUM`, and
+`GEOMETRY`, are cast before the append.
 A string for a top-level `TIMESTAMPTZ` or `TIMESTAMPTZ_NS` column stores the
 instant its offset (`+05:30`, `Z`) or time zone name gives. Without either it is
 read as UTC, while an SQL `CAST` uses the session `TimeZone`. Nested columns
 take offsets and `UTC`, but another zone name throws a `ValueError`.
 `BLOB` columns accept only strings or `null`; other scalars throw `TypeError`.
-Cast-probe failures and finite overflow in a top-level `FLOAT` column throw
+Failed casts and finite overflow in a top-level `FLOAT` column throw
 `PDOException("Failed to append value: …")`, preserving the appender and its
-buffered rows. Hard DuckDB failures on append/flush/close (including casts
-without an available preflight probe) poison the appender:
+buffered rows. Hard DuckDB failures on append/flush/close, such as a constraint
+violation, poison the appender:
 later use throws `Error` and you must create a new one. Rows already committed
 survive, but buffered rows are lost. A primary key, `UNIQUE`, `NOT NULL`, or
 `CHECK` constraint violation during `flush()` or `close()` aborts an explicit
@@ -265,16 +266,11 @@ transaction, including its earlier successful flushes. Roll back the failed
 transaction; those earlier rows cannot be committed. See
 [transaction aborts](#sql-behavior-changes).
 
-The appender doesn't check strings for valid UTF-8 before a top-level
-`VARCHAR` append. If you pass invalid UTF-8 for a `VARCHAR` column,
-`appendRow()` accepts it, and the next `flush()` or `close()` throws
-`PDOException` and poisons the appender, losing every buffered row, including
-valid rows appended before and after the bad one. Invalid UTF-8 inside a `LIST`,
-`ARRAY`, `STRUCT`, or `MAP` value throws `TypeError` (`argument #N contains a
-string that is not valid UTF-8`) and leaves the appender live. Invalid UTF-8
-for a `UNION` member throws `PDOException` from `appendRow()` and poisons the
-appender. If your input can contain arbitrary bytes, validate it first, for
-example with `mb_check_encoding($s, 'UTF-8')`, or store it in a `BLOB` column.
+Invalid UTF-8 for a `VARCHAR`, `ENUM`, `UNION`, or `VARIANT` column, or in a
+nested string that isn't a `BLOB`, throws `TypeError` (for example `argument #N
+contains a string that is not valid UTF-8`) from `appendRow()` and leaves the
+appender and its buffered rows alone. If your input can contain arbitrary bytes,
+store it in a `BLOB` column.
 
 `appendRow(...$values)` takes one argument per column (left to right) and
 returns the appender for chaining. PHP `null`/`bool`/`int`/`float`/`string` map

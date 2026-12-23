@@ -164,6 +164,28 @@ void common(duckdb_connection connection) {
     error_test(nullptr, {}, "plain", "connection");
 }
 
+void cast_test() {
+    const char *labels[] = {"new", "paid"};
+    auto type = duckdb_create_enum_type(labels, 2);
+    auto good = duckdb_create_varchar("paid");
+    auto bad = duckdb_create_varchar("lost");
+    duckdb_value out = nullptr;
+    pdd_bridge_error error = {};
+    require(pdd_bridge_appender_cast(good, type, &out, &error) == PDD_BRIDGE_OK && out, "ENUM label cast failed");
+    require(duckdb_get_type_id(duckdb_get_value_type(out)) == DUCKDB_TYPE_ENUM && duckdb_get_enum_value(out) == 1,
+            "ENUM label cast to the wrong value");
+    duckdb_destroy_value(&out);
+    require(pdd_bridge_appender_cast(bad, type, &out, &error) == PDD_BRIDGE_ERROR && !out, "Unknown ENUM label cast");
+    require(error.data && std::string(error.data).rfind("Failed to cast value: Could not convert string 'lost'", 0) == 0,
+            "Failed cast lost its DuckDB message");
+    pdd_bridge_error_free(&error);
+    require(pdd_bridge_appender_cast(nullptr, type, &out, &error) == PDD_BRIDGE_ERROR && !out, "Missing input cast");
+    pdd_bridge_error_free(&error);
+    duckdb_destroy_value(&bad);
+    duckdb_destroy_value(&good);
+    duckdb_destroy_logical_type(&type);
+}
+
 #if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
 void nested(duckdb_connection connection) {
     query(connection, "CREATE SCHEMA literal");
@@ -270,6 +292,7 @@ int main() {
         {
             Database database(path);
             common(database.connection);
+            cast_test();
 #if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
             nested(database.connection);
 #else
