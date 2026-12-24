@@ -506,7 +506,7 @@ bool pdd_bridge_value_flat_integer(duckdb_vector vector, idx_t row, int64_t *out
     }
 }
 
-duckdb_type pdd_bridge_value_flat_numeric_data(duckdb_vector vector, const void **out) {
+duckdb_type pdd_bridge_value_flat_numeric_data(duckdb_vector vector, bool allow_wide, const void **out) {
     *out = nullptr;
     const auto &v = *reinterpret_cast<const duckdb::Vector *>(vector);
     if (v.GetVectorType() != duckdb::VectorType::FLAT_VECTOR) return DUCKDB_TYPE_INVALID;
@@ -518,6 +518,13 @@ duckdb_type pdd_bridge_value_flat_numeric_data(duckdb_vector vector, const void 
         case LogicalTypeId::UTINYINT: *out = FlatVector::GetData<uint8_t>(v); return DUCKDB_TYPE_UTINYINT;
         case LogicalTypeId::SMALLINT: *out = FlatVector::GetData<int16_t>(v); return DUCKDB_TYPE_SMALLINT;
         case LogicalTypeId::INTEGER: *out = FlatVector::GetData<int32_t>(v); return DUCKDB_TYPE_INTEGER;
+        case LogicalTypeId::USMALLINT: *out = FlatVector::GetData<uint16_t>(v); return DUCKDB_TYPE_USMALLINT;
+        case LogicalTypeId::UINTEGER:
+            if (!allow_wide) return DUCKDB_TYPE_INVALID;
+            *out = FlatVector::GetData<uint32_t>(v); return DUCKDB_TYPE_UINTEGER;
+        case LogicalTypeId::BIGINT:
+            if (!allow_wide) return DUCKDB_TYPE_INVALID;
+            *out = FlatVector::GetData<int64_t>(v); return DUCKDB_TYPE_BIGINT;
         case LogicalTypeId::FLOAT:  *out = FlatVector::GetData<float>(v); return DUCKDB_TYPE_FLOAT;
         case LogicalTypeId::DOUBLE: *out = FlatVector::GetData<double>(v); return DUCKDB_TYPE_DOUBLE;
         default: return DUCKDB_TYPE_INVALID;

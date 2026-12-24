@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- Native structured fetches read flat `USMALLINT` elements directly for
+  nonempty LIST and fixed ARRAY values, and also `UINTEGER` and `BIGINT`
+  elements on 64-bit PHP. On AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28,
+  DuckDB 2.0.1, one thread), querying and fetching 8,192 shipment rows
+  with nullable 32-element parcel ID lists, four-element account ID
+  arrays and nullable 16-element sensor-code lists took 89.75 ms instead
+  of 117.72 ms, with identical native values and nulls. On 32-bit PHP,
+  wider integer elements retain the exact decimal-string fallback.
+
 ## [0.10.1] - 2026-12-23
 
 ### Fixed
