@@ -230,9 +230,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Compatibility
 
-- Windows binaries now build on PHP 8.3.38, 8.5.14 and 8.6.1, the SDKs that
-  php-windows-builder now resolves for those series, and require 8.2.36+,
-  8.3.38+, 8.4.28+, 8.5.14+, or 8.6.1+. Linux and macOS minimums are unchanged.
+- Windows binaries now build on PHP 8.2.37, 8.3.38, 8.4.29, 8.5.14 and 8.6.1,
+  the SDKs that php-windows-builder now resolves, and require those versions or
+  newer in their series. Linux and macOS minimums are unchanged.
 
 ## [0.10.0] - 2026-11-20
 

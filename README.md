@@ -27,7 +27,7 @@ foreach ($stmt as $row) {
 - PHP 8.1 or newer with the `pdo` extension for source builds
 - Linux and macOS prebuilt binaries require PHP 8.2.35+, 8.3.36+, 8.4.27+,
   8.5.12+, or 8.6.0+ in their respective series. Windows binaries require
-  8.2.36+, 8.3.38+, 8.4.28+, 8.5.14+, or 8.6.1+.
+  8.2.37+, 8.3.38+, 8.4.29+, 8.5.14+, or 8.6.1+.
 - For a source build only: DuckDB 1.5.3 or newer (`libduckdb`, complete C
   headers, and matching verified bridge sources; see [BUILDING.md](BUILDING.md)),
   available as a prebuilt bundle from the [DuckDB installation page](https://duckdb.org/docs/installation/)

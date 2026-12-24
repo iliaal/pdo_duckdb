@@ -37,9 +37,9 @@ if ($sdkVersionLine.Count -ne 1 -or $sdkVersionLine[0] -notmatch '^#define PHP_V
 }
 $sdkVersion = $Matches[1]
 $stableVersions = @{
-    '8.2' = '8.2.36'
+    '8.2' = '8.2.37'
     '8.3' = '8.3.38'
-    '8.4' = '8.4.28'
+    '8.4' = '8.4.29'
     '8.5' = '8.5.14'
     '8.6' = '8.6.1'
 }
