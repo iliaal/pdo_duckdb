@@ -39,10 +39,12 @@ pdd_bridge_status pdd_bridge_type_field_name(duckdb_logical_type type, idx_t fie
  * (or BIGINT) from a flat vector. Non-flat vectors and other types return false. */
 bool pdd_bridge_value_flat_integer(duckdb_vector vector, idx_t row, int64_t *out);
 
-/* Borrow BOOLEAN, TINYINT, UTINYINT, SMALLINT, INTEGER, FLOAT or DOUBLE
- * storage for the vector's lifetime. The caller verifies row bounds and
+/* Borrow BOOLEAN, TINYINT, UTINYINT, SMALLINT, USMALLINT, INTEGER,
+ * UINTEGER, BIGINT, FLOAT or DOUBLE storage for the vector's lifetime.
+ * UINTEGER and BIGINT require allow_wide (a caller with 64-bit integers).
+ * The caller verifies row bounds and
  * validity. Non-flat or other types return INVALID. */
-duckdb_type pdd_bridge_value_flat_numeric_data(duckdb_vector vector, const void **out);
+duckdb_type pdd_bridge_value_flat_numeric_data(duckdb_vector vector, bool allow_wide, const void **out);
 
 /* row_count is the containing chunk's size, not vector capacity. */
 pdd_bridge_status pdd_bridge_value_from_vector(duckdb_vector vector, idx_t row, idx_t row_count,
