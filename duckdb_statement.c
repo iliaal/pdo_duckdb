@@ -542,6 +542,7 @@ static void pdo_duckdb_stmt_reset_result(pdo_duckdb_stmt *S)
 	pdo_duckdb_stmt_clear_converted_row(S, true);
 	S->has_canonical_cols = false;
 	S->has_varchar_cols = false;
+	S->has_scaled_ts_cols = false;
 	if (S->col_native_classes) {
 		efree(S->col_native_classes);
 		S->col_native_classes = NULL;
@@ -688,6 +689,8 @@ static bool pdo_duckdb_stmt_cache_columns(pdo_stmt_t *stmt)
 		S->col_count = c + 1;
 		S->has_canonical_cols |= pdo_duckdb_type_needs_canonical_row(S->col_types[c]);
 		S->has_varchar_cols |= S->col_types[c] == DUCKDB_TYPE_VARCHAR;
+		S->has_scaled_ts_cols |= S->col_types[c] == DUCKDB_TYPE_TIMESTAMP_S
+			|| S->col_types[c] == DUCKDB_TYPE_TIMESTAMP_MS;
 		S->col_variant_probes[c] = pdo_duckdb_variant_probe_build(S->col_logical_types[c]);
 		if (S->col_variant_probes[c]) {
 			flagged++;
@@ -3099,6 +3102,44 @@ enum {
 	PDO_DUCKDB_NATIVE_STRUCTURED,
 };
 
+/* duckdb_get_varchar() aborts the process on a finite TIMESTAMP_S or
+ * TIMESTAMP_MS value outside the microsecond range. SQL casts cannot produce
+ * one, but a database written through DuckDB's value API can hold it. */
+static zend_string *pdo_duckdb_stmt_timestamp_error(pdo_duckdb_stmt *S)
+{
+	for (idx_t c = 0; c < S->col_count; c++) {
+		duckdb_type tid = S->col_types[c];
+		duckdb_vector vector;
+		uint64_t *validity;
+		duckdb_timestamp scaled;
+		int64_t value;
+
+		if (tid != DUCKDB_TYPE_TIMESTAMP_S && tid != DUCKDB_TYPE_TIMESTAMP_MS) {
+			continue;
+		}
+		vector = duckdb_data_chunk_get_vector(S->chunk, c);
+		validity = duckdb_vector_get_validity(vector);
+		if (validity && !duckdb_validity_row_is_valid(validity, S->cur)) {
+			continue;
+		}
+		value = ((int64_t *)duckdb_vector_get_data(vector))[S->cur];
+		if (tid == DUCKDB_TYPE_TIMESTAMP_S) {
+			duckdb_timestamp_s ts = { value };
+			if (duckdb_is_finite_timestamp_s(ts)
+					&& !pdo_duckdb_scaled_timestamp(value, INT64_C(1000000), &scaled)) {
+				return ZSTR_INIT_LITERAL("Conversion Error: Could not convert Timestamp(S) to Timestamp(US)", 0);
+			}
+		} else {
+			duckdb_timestamp_ms ts = { value };
+			if (duckdb_is_finite_timestamp_ms(ts)
+					&& !pdo_duckdb_scaled_timestamp(value, INT64_C(1000), &scaled)) {
+				return ZSTR_INIT_LITERAL("Conversion Error: Could not convert Timestamp(MS) to Timestamp(US)", 0);
+			}
+		}
+	}
+	return NULL;
+}
+
 static int pdo_duckdb_stmt_fetched_row(pdo_stmt_t *stmt)
 {
 	pdo_duckdb_stmt *S = (pdo_duckdb_stmt *)stmt->driver_data;
@@ -3112,6 +3153,9 @@ static int pdo_duckdb_stmt_fetched_row(pdo_stmt_t *stmt)
 			" cast the value to VARCHAR in SQL", (int)pdo_duckdb_tls_probe_hit_type);
 		goto failed;
 #endif
+	}
+	if (S->has_scaled_ts_cols && (error = pdo_duckdb_stmt_timestamp_error(S))) {
+		goto failed;
 	}
 	/* Scalar columns are converted lazily by get_col(), except that native
 	 * mode must also consider VARCHAR columns for the JSON type alias. */

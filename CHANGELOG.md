@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fetching a `TIMESTAMP_S` or `TIMESTAMP_MS` value outside the microsecond
+  range, such as one before 290309 BC in a database written through DuckDB's
+  value API, throws DuckDB's conversion error instead of aborting the process.
 - Fixed an intermittent failure in test 136 by reserving three distinct
   loopback ports before starting the Quack listeners.
 - Fixed source builds through PIE 1.6 or newer failing with "Unable to stage
