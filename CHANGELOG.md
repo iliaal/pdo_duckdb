@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-23
+
 ### Fixed
 
 - Fetching a `TIMESTAMP_S` or `TIMESTAMP_MS` value outside the microsecond
@@ -791,7 +793,8 @@ Initial release. A PDO driver for DuckDB.
   table/schema names are rejected, rather than silently truncating the statement
   or identifier at the NUL.
 
-[Unreleased]: https://github.com/iliaal/pdo_duckdb/compare/0.10.0...HEAD
+[Unreleased]: https://github.com/iliaal/pdo_duckdb/compare/0.10.1...HEAD
+[0.10.1]: https://github.com/iliaal/pdo_duckdb/releases/tag/0.10.1
 [0.10.0]: https://github.com/iliaal/pdo_duckdb/releases/tag/0.10.0
 [0.9.0]: https://github.com/iliaal/pdo_duckdb/releases/tag/0.9.0
 [0.8.1]: https://github.com/iliaal/pdo_duckdb/releases/tag/0.8.1

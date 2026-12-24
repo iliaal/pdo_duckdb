@@ -11,5 +11,5 @@ var_dump(in_array('duckdb', PDO::getAvailableDrivers(), true));
 ?>
 --EXPECT--
 bool(true)
-string(6) "0.10.0"
+string(6) "0.10.1"
 bool(true)
