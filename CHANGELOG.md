@@ -7,8 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- On DuckDB 1.5, fetching a stored `TIMESTAMP_NS` value on 1677-09-21 aborted
+  the PHP process, or failed when it was nested. It now returns the value.
+
 ### Performance
 
+- Fetching 65,536 finite `TIMESTAMP_NS` values took 7.6 ms instead of 45.3 ms, and
+  structs holding a `TIMESTAMPTZ` 15.6 ms instead of 194.8 ms (`fetch()`, median of
+  9 runs, one thread, PHP 8.3.6, DuckDB 2.0.1, x86-64 Intel Xeon 2.30GHz).
 - Native structured fetches read flat `USMALLINT` elements directly for
   nonempty LIST and fixed ARRAY values, and also `UINTEGER` and `BIGINT`
   elements on 64-bit PHP. On AMD EPYC 9V74 Linux x86-64 (PHP 8.4.28,
