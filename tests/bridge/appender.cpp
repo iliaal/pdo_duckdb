@@ -186,6 +186,23 @@ void cast_test() {
     duckdb_destroy_logical_type(&type);
 }
 
+void json_test(duckdb_connection connection) {
+    pdd_bridge_error error = {};
+    const std::string good = "{\"a\": [1, null]}";
+    require(pdd_bridge_appender_check_json(connection, good.data(), good.size(), &error) == PDD_BRIDGE_OK && !error.data,
+            "Valid JSON was rejected");
+    for (const auto &bad : {std::string(), std::string("{a}"), good + '\0', good.substr(0, good.size() - 1)}) {
+        require(pdd_bridge_appender_check_json(connection, bad.data(), bad.size(), &error) == PDD_BRIDGE_ERROR,
+                "Malformed JSON was accepted");
+        require(error.data && std::string(error.data).rfind("Malformed JSON at byte ", 0) == 0,
+                "Malformed JSON lost its DuckDB message");
+        pdd_bridge_error_free(&error);
+    }
+    require(pdd_bridge_appender_check_json(nullptr, good.data(), good.size(), &error) == PDD_BRIDGE_ERROR,
+            "Missing JSON connection");
+    pdd_bridge_error_free(&error);
+}
+
 #if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
 void nested(duckdb_connection connection) {
     query(connection, "CREATE SCHEMA literal");
@@ -293,6 +310,7 @@ int main() {
             Database database(path);
             common(database.connection);
             cast_test();
+            json_test(database.connection);
 #if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
             nested(database.connection);
 #else
