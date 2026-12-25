@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - On DuckDB 1.5, fetching a stored `TIMESTAMP_NS` value on 1677-09-21 aborted
   the PHP process, or failed when it was nested. It now returns the value.
+- On DuckDB 1.5 and 2.0.0, fetching a `TIMESTAMP`, `TIMESTAMPTZ`,
+  `TIMESTAMP_S` or `TIMESTAMP_MS` value before 290309-12-22 (BC), scalar or
+  nested, aborted the PHP process. The fetch now fails with DuckDB's "Date out
+  of range in timestamp conversion" error. DuckDB 2.0.1 renders these values,
+  and so does the driver.
 
 ### Performance
 

@@ -145,7 +145,8 @@ typedef struct {
 	bool row_native;
 	bool has_canonical_cols; /* result contains columns with eager canonical conversion */
 	bool has_varchar_cols; /* VARCHAR can carry the native JSON alias */
-	bool has_scaled_ts_cols; /* TIMESTAMP_S/MS can hold values DuckDB cannot render */
+	bool has_timestamp_cols; /* micro/milli/second timestamps can leave DuckDB's render range */
+	bool chunk_has_extreme_timestamp; /* some row of this chunk needs the slow render */
 	pdo_duckdb_error_info einfo;
 	/* result holds a materialized rowset that must be destroyed */
 	bool has_result;
