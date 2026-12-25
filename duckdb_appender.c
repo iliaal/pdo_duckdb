@@ -228,7 +228,7 @@ static void pdo_duckdb_appender_desc_child(pdo_duckdb_nested_render_type **slot,
 }
 
 /* CAST probes must match the exact target type, including DECIMAL width/scale.
- * Types without a probe retain native append-time validation. */
+ * pdo_duckdb_appender_plan_checks() picks the checks for a column without one. */
 static bool pdo_duckdb_appender_probe_sql(duckdb_type tid, duckdb_logical_type lt, char **out_sql)
 {
 	const char *kw = NULL;
@@ -286,7 +286,7 @@ static duckdb_prepared_statement pdo_duckdb_appender_prepare_probe(pdo_duckdb_db
 		return NULL;
 	}
 	if (duckdb_prepare(H->conn, sql, &probe) != DuckDBSuccess) {
-		/* Probe failure leaves validation to the native append. */
+		/* Without a probe, the column's scalars are cast before the append. */
 		if (probe) {
 			duckdb_destroy_prepare(&probe);
 		}
@@ -1060,7 +1060,7 @@ static void pdo_duckdb_appender_create_impl(INTERNAL_FUNCTION_PARAMETERS)
 			}
 		}
 		/* One cached "SELECT CAST(? AS <T>)" probe per spellable scalar
-		 * column; a type the probe can't spell fails at append instead. */
+		 * column; pdo_duckdb_appender_plan_checks() covers the others. */
 		a->col_desc = ecalloc(a->ncols, sizeof(pdo_duckdb_nested_render_type *));
 		a->col_probes = ecalloc(a->ncols, sizeof(duckdb_prepared_statement));
 		for (c = 0; c < a->ncols; c++) {
