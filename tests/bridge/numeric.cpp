@@ -19,12 +19,16 @@ static void test_flat_strings() {
 #endif
     const char *data = nullptr;
     size_t length = 0;
+    const void *storage = nullptr;
+    REQUIRE(!pdd_bridge_value_flat_string_data(reinterpret_cast<duckdb_vector>(&constant), &storage) && !storage);
     REQUIRE(!pdd_bridge_value_flat_string(reinterpret_cast<duckdb_vector>(&constant), 0, &data, &length));
 
     duckdb_logical_type types[] = {duckdb_create_logical_type(DUCKDB_TYPE_VARCHAR),
                                  duckdb_create_logical_type(DUCKDB_TYPE_BLOB),
-                                 duckdb_create_logical_type(DUCKDB_TYPE_BIT)};
-    auto chunk = duckdb_create_data_chunk(types, 3);
+                                 duckdb_create_logical_type(DUCKDB_TYPE_BIT),
+                                 duckdb_create_logical_type(DUCKDB_TYPE_VARCHAR)};
+    duckdb_logical_type_set_alias(types[3], "JSON");
+    auto chunk = duckdb_create_data_chunk(types, 4);
     REQUIRE(chunk != nullptr);
     duckdb_data_chunk_set_size(chunk, 3);
     static const char short_bytes[] = "a\0b";
@@ -34,6 +38,8 @@ static void test_flat_strings() {
         duckdb_vector_assign_string_element_len(vector, 0, short_bytes, sizeof(short_bytes) - 1);
         duckdb_vector_assign_string_element_len(vector, 1, long_bytes, sizeof(long_bytes) - 1);
         duckdb_vector_assign_string_element_len(vector, 2, "", 0);
+        REQUIRE(pdd_bridge_value_flat_string_data(vector, &storage));
+        REQUIRE(storage == duckdb_vector_get_data(vector));
         REQUIRE(pdd_bridge_value_flat_string(vector, 0, &data, &length));
         REQUIRE(length == sizeof(short_bytes) - 1 && std::memcmp(data, short_bytes, length) == 0);
         REQUIRE(pdd_bridge_value_flat_string(vector, 1, &data, &length));
@@ -44,6 +50,10 @@ static void test_flat_strings() {
     const auto bit_bytes = duckdb::Bit::ToBit(duckdb::string_t("0101"));
     duckdb_vector_assign_string_element_len(bits, 0, bit_bytes.data(), bit_bytes.size());
     REQUIRE(!pdd_bridge_value_flat_string(bits, 0, &data, &length));
+    REQUIRE(!pdd_bridge_value_flat_string_data(bits, &storage) && !storage);
+    const auto json = duckdb_data_chunk_get_vector(chunk, 3);
+    duckdb_vector_assign_string_element_len(json, 0, "{}", 2);
+    REQUIRE(!pdd_bridge_value_flat_string_data(json, &storage) && !storage);
     auto &strings = *reinterpret_cast<duckdb::Vector *>(duckdb_data_chunk_get_vector(chunk, 0));
     duckdb::SelectionVector selection(2);
     selection.set_index(0, 1);
@@ -51,6 +61,7 @@ static void test_flat_strings() {
     strings.Slice(selection, 2);
     REQUIRE(strings.GetVectorType() == duckdb::VectorType::DICTIONARY_VECTOR);
     REQUIRE(!pdd_bridge_value_flat_string(reinterpret_cast<duckdb_vector>(&strings), 0, &data, &length));
+    REQUIRE(!pdd_bridge_value_flat_string_data(reinterpret_cast<duckdb_vector>(&strings), &storage) && !storage);
     duckdb_destroy_data_chunk(&chunk);
     for (auto &type : types) duckdb_destroy_logical_type(&type);
 }

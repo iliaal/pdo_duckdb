@@ -620,6 +620,23 @@ static zend_result pdo_duckdb_value_native_impl(pdo_duckdb_value_context *contex
 				}
 				return SUCCESS;
 			}
+			if (pdd_bridge_value_flat_string_data(child, &data)) {
+				if (pdo_duckdb_value_depth(context, depth + 1) == FAILURE) return FAILURE;
+				uint64_t *child_validity = duckdb_vector_get_validity(child);
+				for (idx_t i = 0; i < count; i++) {
+					idx_t index = offset + i;
+					if (child_validity && !duckdb_validity_row_is_valid(child_validity, index)) {
+						ZVAL_NULL(&frame->item);
+					} else {
+						duckdb_string_t text = ((const duckdb_string_t *)data)[index];
+						if (pdo_duckdb_value_set_string(&frame->item, duckdb_string_t_data(&text),
+								duckdb_string_t_length(text)) == FAILURE) return FAILURE;
+					}
+					pdo_duckdb_value_append(out, &frame->item);
+					if (pdo_duckdb_value_has_oom()) return FAILURE;
+				}
+				return SUCCESS;
+			}
 		}
 		for (idx_t i = 0; i < count; i++) {
 			if (type == DUCKDB_TYPE_MAP) {
