@@ -557,6 +557,15 @@ static void pdo_duckdb_stmt_reset_result(pdo_duckdb_stmt *S)
 		efree(S->col_native_classes);
 		S->col_native_classes = NULL;
 	}
+	if (S->col_native_types) {
+		for (idx_t c = 0; c < S->col_count; c++) {
+			if (S->col_native_types[c]) {
+				zend_string_release(S->col_native_types[c]);
+			}
+		}
+		efree(S->col_native_types);
+		S->col_native_types = NULL;
+	}
 	if (S->variant_cols) {
 		efree(S->variant_cols);
 		S->variant_cols = NULL;
@@ -1696,7 +1705,10 @@ static bool pdo_duckdb_scaled_timestamp(int64_t value, int64_t scale, duckdb_tim
 	return true;
 }
 
-bool pdo_duckdb_format_timestamp(duckdb_type tid, void *data, idx_t row, char *buf, size_t *out_len)
+/* tid is one of the TIMESTAMP types and buf holds 64 bytes. Returns false for
+ * infinities, years before 1 and second or millisecond values outside the
+ * microsecond range. */
+static bool pdo_duckdb_format_timestamp(duckdb_type tid, void *data, idx_t row, char *buf, size_t *out_len)
 {
 	bool utc_offset = tid == DUCKDB_TYPE_TIMESTAMP_TZ;
 	bool nanoseconds = tid == DUCKDB_TYPE_TIMESTAMP_NS;
@@ -1751,7 +1763,7 @@ bool pdo_duckdb_format_timestamp(duckdb_type tid, void *data, idx_t row, char *b
 	return true;
 }
 
-static bool pdo_duckdb_fast_col_to_string(duckdb_type tid, duckdb_logical_type lt, void *data, idx_t row, zval *result)
+bool pdo_duckdb_fast_col_to_string(duckdb_type tid, duckdb_logical_type lt, void *data, idx_t row, zval *result)
 {
 	char buf[64];
 	size_t len;
@@ -3278,8 +3290,11 @@ static int pdo_duckdb_stmt_fetched_row(pdo_stmt_t *stmt)
 	/* Scalar columns are converted lazily by get_col(), except that native
 	 * mode must also consider VARCHAR columns for the JSON type alias. */
 	idx_t eager_count = (S->has_canonical_cols || (S->row_native && S->has_varchar_cols)) ? S->col_count : 0;
-	if (S->row_native && eager_count && !S->col_native_classes) {
-		S->col_native_classes = ecalloc(S->col_count, sizeof(*S->col_native_classes));
+	if (S->row_native && eager_count && !S->col_native_types) {
+		if (!S->col_native_classes) {
+			S->col_native_classes = ecalloc(S->col_count, sizeof(*S->col_native_classes));
+		}
+		S->col_native_types = ecalloc(S->col_count, sizeof(*S->col_native_types));
 	}
 	for (idx_t c = 0; c < eager_count; c++) {
 		if (PDO_DUCKDB_HAS_OOM()) goto failed;
@@ -3324,7 +3339,7 @@ static int pdo_duckdb_stmt_fetched_row(pdo_stmt_t *stmt)
 			goto failed;
 		}
 		if (native && pdo_duckdb_value_native_column(vector, S->cur, S->chunk_size,
-				&S->row_values[c], &error) == FAILURE) {
+				&S->col_native_types[c], &S->row_values[c], &error) == FAILURE) {
 			goto failed;
 		}
 	}

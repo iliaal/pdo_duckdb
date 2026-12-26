@@ -22,9 +22,12 @@ typedef struct {
 } pdo_duckdb_value_frame;
 
 typedef struct {
-	pdo_duckdb_value_frame frames[PDO_DUCKDB_VALUE_DEPTH];
 	pdd_bridge_error error;
 	const char *message;
+	/* Frames below this index are initialized. pdo_duckdb_value_depth() raises it,
+	 * so a shallow value does not pay for zeroing 128 frames. */
+	unsigned frame_count;
+	pdo_duckdb_value_frame frames[PDO_DUCKDB_VALUE_DEPTH];
 } pdo_duckdb_value_context;
 
 typedef struct {
@@ -77,7 +80,7 @@ static void pdo_duckdb_value_frame_clear(pdo_duckdb_value_frame *frame)
 
 static void pdo_duckdb_value_context_clear(pdo_duckdb_value_context *context)
 {
-	for (unsigned i = 0; i < PDO_DUCKDB_VALUE_DEPTH; i++) {
+	for (unsigned i = 0; i < context->frame_count; i++) {
 		pdo_duckdb_value_frame_clear(&context->frames[i]);
 	}
 	pdd_bridge_error_free(&context->error);
@@ -92,8 +95,13 @@ static zend_result pdo_duckdb_value_fail(pdo_duckdb_value_context *context, cons
 static zend_result pdo_duckdb_value_depth(pdo_duckdb_value_context *context, unsigned depth)
 {
 	if (pdo_duckdb_value_has_oom()) return FAILURE;
-	return depth < PDO_DUCKDB_VALUE_DEPTH ? SUCCESS :
-		pdo_duckdb_value_fail(context, "DuckDB value exceeds the maximum nesting depth (128)");
+	if (depth >= PDO_DUCKDB_VALUE_DEPTH) {
+		return pdo_duckdb_value_fail(context, "DuckDB value exceeds the maximum nesting depth (128)");
+	}
+	while (context->frame_count <= depth) {
+		memset(&context->frames[context->frame_count++], 0, sizeof(context->frames[0]));
+	}
+	return SUCCESS;
 }
 
 static zend_result pdo_duckdb_value_count(pdo_duckdb_value_context *context, idx_t count)
@@ -548,25 +556,13 @@ static zend_result pdo_duckdb_value_native_impl(pdo_duckdb_value_context *contex
 		return pdo_duckdb_value_geometry(context, (const unsigned char *)duckdb_string_t_data(&bytes),
 			duckdb_string_t_length(bytes), out);
 	}
-	switch (type) {
-		case DUCKDB_TYPE_TIMESTAMP_S:
-		case DUCKDB_TYPE_TIMESTAMP_MS:
-		case DUCKDB_TYPE_TIMESTAMP_NS:
-		case DUCKDB_TYPE_TIMESTAMP:
-		case DUCKDB_TYPE_TIMESTAMP_TZ:
-#ifdef HAVE_DUCKDB_V2
-		case DUCKDB_TYPE_TIMESTAMP_TZ_NS:
-#endif
-		{
-			char text[64];
-			size_t length;
-			if (pdo_duckdb_format_timestamp(type, duckdb_vector_get_data(vector), row, text, &length)) {
-				return pdo_duckdb_value_set_string(out, text, length);
-			}
-			break;
-		}
-		default:
-			break;
+	if (type == DUCKDB_TYPE_FLOAT || type == DUCKDB_TYPE_DOUBLE) {
+		const void *data = duckdb_vector_get_data(vector);
+		ZVAL_DOUBLE(out, type == DUCKDB_TYPE_FLOAT ? (double)((const float *)data)[row] : ((const double *)data)[row]);
+		return SUCCESS;
+	}
+	if (pdo_duckdb_fast_col_to_string(type, frame->type, duckdb_vector_get_data(vector), row, out)) {
+		return SUCCESS;
 	}
 	if (type == DUCKDB_TYPE_LIST || type == DUCKDB_TYPE_ARRAY || type == DUCKDB_TYPE_MAP) {
 		idx_t offset, count, child_count;
@@ -703,7 +699,7 @@ static zend_result pdo_duckdb_value_native_at(pdo_duckdb_value_context *context,
 }
 
 static zend_result pdo_duckdb_value_wrap_column(pdo_duckdb_value_context *context,
-		duckdb_vector vector, zval *out)
+		duckdb_vector vector, zend_string **type_text, zval *out)
 {
 	if (Z_TYPE_P(out) == IS_NULL) return SUCCESS;
 	pdo_duckdb_value_frame *frame = &context->frames[0];
@@ -741,8 +737,12 @@ static zend_result pdo_duckdb_value_wrap_column(pdo_duckdb_value_context *contex
 		ZVAL_COPY_VALUE(&frame->item, value);
 		ZVAL_UNDEF(value);
 	} else {
-		if (pdd_bridge_type_declaration(frame->type, &frame->bytes[0], &context->error) != PDD_BRIDGE_OK) return FAILURE;
-		if (pdo_duckdb_value_set_string(&frame->key, frame->bytes[0].data, frame->bytes[0].length) == FAILURE) return FAILURE;
+		if (!*type_text) {
+			if (pdd_bridge_type_declaration(frame->type, &frame->bytes[0], &context->error) != PDD_BRIDGE_OK) return FAILURE;
+			*type_text = pdo_duckdb_value_string_init(frame->bytes[0].data, frame->bytes[0].length);
+			if (!*type_text) return FAILURE;
+		}
+		ZVAL_STR_COPY(&frame->key, *type_text);
 		ZVAL_COPY_VALUE(&frame->item, &frame->payload);
 		ZVAL_UNDEF(&frame->payload);
 	}
@@ -754,22 +754,23 @@ static zend_result pdo_duckdb_value_wrap_column(pdo_duckdb_value_context *contex
 }
 
 static zend_result pdo_duckdb_value_convert(duckdb_vector vector, idx_t row, idx_t row_count,
-		bool native, zval *out, zend_string **error)
+		bool native, zend_string **type_text, zval *out, zend_string **error)
 {
 	ZVAL_UNDEF(out);
 	*error = NULL;
 	if (pdo_duckdb_value_has_oom()) return FAILURE;
-	pdo_duckdb_value_context *context = calloc(1, sizeof(*context));
+	pdo_duckdb_value_context *context = malloc(sizeof(*context));
 	if (!context) {
 		*error = zend_string_init("Unable to allocate DuckDB value conversion state", sizeof("Unable to allocate DuckDB value conversion state") - 1, 0);
 		return FAILURE;
 	}
+	memset(context, 0, offsetof(pdo_duckdb_value_context, frames));
 	zend_result status = FAILURE;
 	zend_try {
 		if (native) {
 			status = pdo_duckdb_value_native_at(context, vector, row, row_count, 0, out);
-			if (status == SUCCESS) status = pdo_duckdb_value_wrap_column(context, vector, out);
-		} else {
+			if (status == SUCCESS) status = pdo_duckdb_value_wrap_column(context, vector, type_text, out);
+		} else if (pdo_duckdb_value_depth(context, 0) == SUCCESS) {
 			pdo_duckdb_value_frame *frame = &context->frames[0];
 			if (pdd_bridge_value_from_vector(vector, row, row_count, &frame->value, &context->error) == PDD_BRIDGE_OK) {
 				status = pdo_duckdb_value_string(context, frame, out);
@@ -811,15 +812,15 @@ static zend_result pdo_duckdb_value_convert(duckdb_vector vector, idx_t row, idx
 }
 
 zend_result pdo_duckdb_value_native_column(duckdb_vector vector, idx_t row, idx_t row_count,
-		zval *out, zend_string **error)
+		zend_string **type_text, zval *out, zend_string **error)
 {
-	return pdo_duckdb_value_convert(vector, row, row_count, true, out, error);
+	return pdo_duckdb_value_convert(vector, row, row_count, true, type_text, out, error);
 }
 
 zend_result pdo_duckdb_value_render(duckdb_vector vector, idx_t row, idx_t row_count,
 		zval *out, zend_string **error)
 {
-	return pdo_duckdb_value_convert(vector, row, row_count, false, out, error);
+	return pdo_duckdb_value_convert(vector, row, row_count, false, NULL, out, error);
 }
 
 zend_result pdo_duckdb_value_is_structured(duckdb_logical_type type, bool *out, zend_string **error)
