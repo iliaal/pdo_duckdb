@@ -66,6 +66,9 @@ pdd_bridge_status pdd_bridge_value_string(const pdd_bridge_value *value, pdd_bri
 /* Borrow raw VARCHAR/BLOB bytes from a valid, in-bounds flat vector row.
  * The caller copies them before the vector changes. */
 bool pdd_bridge_value_flat_string(duckdb_vector vector, idx_t row, const char **data, size_t *length);
+/* Borrow flat, unaliased VARCHAR/BLOB storage. Aliases (including JSON)
+ * and non-flat vectors require the existing per-value conversion. */
+bool pdd_bridge_value_flat_string_data(duckdb_vector vector, const void **out);
 /* MAP children are entry STRUCTs (key, value); UNION children are its numeric tag and active value. */
 pdd_bridge_status pdd_bridge_value_child_count(const pdd_bridge_value *value, idx_t *out, pdd_bridge_error *error);
 pdd_bridge_status pdd_bridge_value_child(const pdd_bridge_value *value, idx_t index, pdd_bridge_value **out,

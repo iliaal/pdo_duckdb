@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Native structured fetches copy flat, unaliased VARCHAR and BLOB elements
+  directly for nonempty LIST and fixed ARRAY values, retaining the generic
+  path for JSON and other aliases. Querying and fetching 4,096 shipment
+  rows with nullable 32-element VARCHAR lists took 43.80 ms instead of
+  79.38 ms (median of nine alternating process pairs, PHP 8.4.28, DuckDB
+  2.0.1, one thread, AMD EPYC 9V74 Linux x86-64); values are unchanged.
 - With `PDO::DUCKDB_ATTR_NATIVE_STRUCTURES`, 20,000 `INTEGER`/`DATE`/`DECIMAL` structs
   took 23.7 ms instead of 68.8 ms, and three-date lists 14.1 ms instead of 52.5 ms (`fetch()`,
   median of 45 runs, one thread, PHP 8.3.6, DuckDB 2.0.1, x86-64 Intel Xeon 2.30GHz).
