@@ -629,7 +629,12 @@ pdd_bridge_status pdd_bridge_value_render_pdo(const pdd_bridge_value *value, duc
         *is_null = native.IsNull();
         if (!*is_null) {
             auto compatible = pdd_bridge::geometry_as_hex(native);
-            pdd_bridge::bytes(out, pdd_bridge::canonical_pdo(compatible, connection));
+            try {
+                pdd_bridge::bytes(out, pdd_bridge::canonical_pdo(compatible, connection));
+            } catch (const std::exception &exception) {
+                /* what() is JSON; report the text SQL's CAST reports. */
+                throw std::runtime_error(duckdb::ErrorData(exception).Message());
+            }
         }
     });
 }

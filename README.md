@@ -521,12 +521,14 @@ when field names contain dots or NUL bytes. Collations stay separate from
 `duckdb:decl_type` because nested SQL type declarations cannot contain `COLLATE`.
 
 Nested values with boolean, integer, `FLOAT`/`DOUBLE`, `DECIMAL`, `DATE`,
-`TIME`, `TIMESTAMP`, `UUID`, and `VARCHAR` leaves use a direct renderer that
+`TIME`, `UUID`, `VARCHAR`, and timestamp leaves (`TIMESTAMP`, `TIMESTAMPTZ`,
+and the second, millisecond, and nanosecond types) use a direct renderer that
 applies DuckDB's quoting rules, so
 `[TIMESTAMP '2020-01-01 10:00:00']` returns `['2020-01-01 10:00:00']`, exactly
 like `CAST(... AS VARCHAR)`. DuckDB 2.0 also applies those quoting rules to
 `ARRAY` elements and quotes strings containing backslashes; DuckDB 1.5 retains
-its older formatting. Other nested values use DuckDB's own renderer.
+its older formatting. Other nested values, and those with a BC or infinite
+date or timestamp, use DuckDB's own renderer.
 Nested fetches return canonical strings by default. Enable native structured
 fetches below, or use SQL projections such as `unnest` and `struct_extract`,
 when you need individual values.

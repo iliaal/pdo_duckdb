@@ -548,6 +548,26 @@ static zend_result pdo_duckdb_value_native_impl(pdo_duckdb_value_context *contex
 		return pdo_duckdb_value_geometry(context, (const unsigned char *)duckdb_string_t_data(&bytes),
 			duckdb_string_t_length(bytes), out);
 	}
+	switch (type) {
+		case DUCKDB_TYPE_TIMESTAMP_S:
+		case DUCKDB_TYPE_TIMESTAMP_MS:
+		case DUCKDB_TYPE_TIMESTAMP_NS:
+		case DUCKDB_TYPE_TIMESTAMP:
+		case DUCKDB_TYPE_TIMESTAMP_TZ:
+#ifdef HAVE_DUCKDB_V2
+		case DUCKDB_TYPE_TIMESTAMP_TZ_NS:
+#endif
+		{
+			char text[64];
+			size_t length;
+			if (pdo_duckdb_format_timestamp(type, duckdb_vector_get_data(vector), row, text, &length)) {
+				return pdo_duckdb_value_set_string(out, text, length);
+			}
+			break;
+		}
+		default:
+			break;
+	}
 	if (type == DUCKDB_TYPE_LIST || type == DUCKDB_TYPE_ARRAY || type == DUCKDB_TYPE_MAP) {
 		idx_t offset, count, child_count;
 		duckdb_vector child;

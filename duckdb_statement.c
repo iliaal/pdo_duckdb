@@ -499,6 +499,15 @@ static bool pdo_duckdb_stmt_row_has_variant(pdo_duckdb_stmt *S)
 }
 /* }}} */
 
+static void pdo_duckdb_stmt_alloc_converted_row(pdo_duckdb_stmt *S)
+{
+	if (!S->row_canonical) {
+		S->row_canonical = ecalloc(S->col_count, sizeof(zval));
+		S->row_values = ecalloc(S->col_count, sizeof(zval));
+		S->row_value_count = S->col_count;
+	}
+}
+
 static void pdo_duckdb_stmt_clear_converted_row(pdo_duckdb_stmt *S, bool release)
 {
 	S->row_native = false;
@@ -542,7 +551,8 @@ static void pdo_duckdb_stmt_reset_result(pdo_duckdb_stmt *S)
 	pdo_duckdb_stmt_clear_converted_row(S, true);
 	S->has_canonical_cols = false;
 	S->has_varchar_cols = false;
-	S->has_scaled_ts_cols = false;
+	S->has_timestamp_cols = false;
+	S->chunk_has_extreme_timestamp = false;
 	if (S->col_native_classes) {
 		efree(S->col_native_classes);
 		S->col_native_classes = NULL;
@@ -689,7 +699,9 @@ static bool pdo_duckdb_stmt_cache_columns(pdo_stmt_t *stmt)
 		S->col_count = c + 1;
 		S->has_canonical_cols |= pdo_duckdb_type_needs_canonical_row(S->col_types[c]);
 		S->has_varchar_cols |= S->col_types[c] == DUCKDB_TYPE_VARCHAR;
-		S->has_scaled_ts_cols |= S->col_types[c] == DUCKDB_TYPE_TIMESTAMP_S
+		S->has_timestamp_cols |= S->col_types[c] == DUCKDB_TYPE_TIMESTAMP
+			|| S->col_types[c] == DUCKDB_TYPE_TIMESTAMP_TZ
+			|| S->col_types[c] == DUCKDB_TYPE_TIMESTAMP_S
 			|| S->col_types[c] == DUCKDB_TYPE_TIMESTAMP_MS;
 		S->col_variant_probes[c] = pdo_duckdb_variant_probe_build(S->col_logical_types[c]);
 		if (S->col_variant_probes[c]) {
@@ -1377,6 +1389,17 @@ static size_t pdo_duckdb_format_time_part(duckdb_time_struct ts, char *buf)
 	return pdo_duckdb_append_fraction(buf, len, ts.micros, 6);
 }
 
+#define PDO_DUCKDB_NANOS_PER_DAY (INT64_C(86400) * 1000000000)
+
+/* nanos is a time of day: 0 <= nanos < PDO_DUCKDB_NANOS_PER_DAY. */
+static size_t pdo_duckdb_format_time_ns_part(int64_t nanos, char *buf)
+{
+	int secs = (int)(nanos / 1000000000);
+	size_t len = pdo_duckdb_format_clock(buf, secs / 3600, secs / 60 % 60, secs % 60);
+
+	return pdo_duckdb_append_fraction(buf, len, nanos % 1000000000, 9);
+}
+
 /* An int32_t offset needs at most sign + six hour digits + :MM:SS. */
 static size_t pdo_duckdb_format_tz_offset(int32_t offset, char *buf)
 {
@@ -1657,6 +1680,11 @@ static void pdo_duckdb_write_uuid(char *out, duckdb_uhugeint value)
 	pdo_duckdb_write_uuid_hex(out + 24, value.lower, 12);
 }
 
+/* Midnight of 290309-12-22 (BC). DuckDB 1.5 and 2.0.0 throw from
+ * duckdb_from_timestamp() and duckdb_get_varchar() on earlier values, which
+ * the C API does not catch. The C++ bridge renderer does. */
+#define PDO_DUCKDB_MIN_TIMESTAMP_MICROS (-INT64_C(106751991) * INT64_C(86400000000))
+
 /* Seconds/milliseconds outside the microsecond range (including infinities)
  * retain the generic DuckDB renderer. Bound the multiply before doing it. */
 static bool pdo_duckdb_scaled_timestamp(int64_t value, int64_t scale, duckdb_timestamp *out)
@@ -1665,6 +1693,61 @@ static bool pdo_duckdb_scaled_timestamp(int64_t value, int64_t scale, duckdb_tim
 		return false;
 	}
 	out->micros = value * scale;
+	return true;
+}
+
+bool pdo_duckdb_format_timestamp(duckdb_type tid, void *data, idx_t row, char *buf, size_t *out_len)
+{
+	bool utc_offset = tid == DUCKDB_TYPE_TIMESTAMP_TZ;
+	bool nanoseconds = tid == DUCKDB_TYPE_TIMESTAMP_NS;
+	size_t len;
+
+#ifdef HAVE_DUCKDB_V2
+	if (tid == DUCKDB_TYPE_TIMESTAMP_TZ_NS) {
+		utc_offset = nanoseconds = true;
+	}
+#endif
+	if (nanoseconds) {
+		duckdb_timestamp_ns ts = ((duckdb_timestamp_ns *)data)[row];
+		duckdb_date date = { (int32_t)(ts.nanos / PDO_DUCKDB_NANOS_PER_DAY) };
+		int64_t nanos = ts.nanos % PDO_DUCKDB_NANOS_PER_DAY;
+
+		if (nanos < 0) {
+			date.days--;
+			nanos += PDO_DUCKDB_NANOS_PER_DAY;
+		}
+		if (!duckdb_is_finite_timestamp_ns(ts) || !pdo_duckdb_format_date_part(date, buf, &len)) {
+			return false;
+		}
+		buf[len++] = ' ';
+		len += pdo_duckdb_format_time_ns_part(nanos, buf + len);
+	} else {
+		duckdb_timestamp ts;
+		duckdb_timestamp_struct parts;
+
+		if (tid == DUCKDB_TYPE_TIMESTAMP_S || tid == DUCKDB_TYPE_TIMESTAMP_MS) {
+			int64_t scale = tid == DUCKDB_TYPE_TIMESTAMP_S ? INT64_C(1000000) : INT64_C(1000);
+			if (!pdo_duckdb_scaled_timestamp(((int64_t *)data)[row], scale, &ts)) {
+				return false;
+			}
+		} else {
+			ts = ((duckdb_timestamp *)data)[row];
+		}
+		if (!duckdb_is_finite_timestamp(ts) || ts.micros < PDO_DUCKDB_MIN_TIMESTAMP_MICROS) {
+			return false;
+		}
+		parts = duckdb_from_timestamp(ts);
+		if (!pdo_duckdb_format_date_part(duckdb_to_date(parts.date), buf, &len)) {
+			return false;
+		}
+		buf[len++] = ' ';
+		len += pdo_duckdb_format_time_part(parts.time, buf + len);
+	}
+	if (utc_offset) {
+		memcpy(buf + len, "+00", 3);
+		len += 3;
+	}
+	*out_len = len;
 	return true;
 }
 
@@ -1713,52 +1796,26 @@ static bool pdo_duckdb_fast_col_to_string(duckdb_type tid, duckdb_logical_type l
 		}
 		case DUCKDB_TYPE_TIME_NS: {
 			int64_t nanos = ((int64_t *)data)[row];
-			duckdb_time_struct ts;
-			if (nanos < 0 || nanos >= 86400LL * 1000000000LL) {
+			if (nanos < 0 || nanos >= PDO_DUCKDB_NANOS_PER_DAY) {
 				return false;
 			}
-			ts.hour = (int8_t)(nanos / (3600LL * 1000000000LL));
-			nanos %= 3600LL * 1000000000LL;
-			ts.min = (int8_t)(nanos / (60LL * 1000000000LL));
-			nanos %= 60LL * 1000000000LL;
-			ts.sec = (int8_t)(nanos / 1000000000LL);
-			len = pdo_duckdb_format_clock(buf, ts.hour, ts.min, ts.sec);
-			len = pdo_duckdb_append_fraction(buf, len, nanos % 1000000000LL, 9);
+			len = pdo_duckdb_format_time_ns_part(nanos, buf);
 			ZVAL_STRINGL(result, buf, len);
 			return true;
 		}
 		case DUCKDB_TYPE_TIMESTAMP_S:
 		case DUCKDB_TYPE_TIMESTAMP_MS:
+		case DUCKDB_TYPE_TIMESTAMP_NS:
 		case DUCKDB_TYPE_TIMESTAMP:
-		case DUCKDB_TYPE_TIMESTAMP_TZ: {
-			duckdb_timestamp ts;
-			duckdb_timestamp_struct parts;
-			size_t dlen;
-
-			if (tid == DUCKDB_TYPE_TIMESTAMP_S || tid == DUCKDB_TYPE_TIMESTAMP_MS) {
-				int64_t scale = tid == DUCKDB_TYPE_TIMESTAMP_S ? INT64_C(1000000) : INT64_C(1000);
-				if (!pdo_duckdb_scaled_timestamp(((int64_t *)data)[row], scale, &ts)) {
-					return false;
-				}
-			} else {
-				ts = ((duckdb_timestamp *)data)[row];
-			}
-			if (!duckdb_is_finite_timestamp(ts)) {
+		case DUCKDB_TYPE_TIMESTAMP_TZ:
+#ifdef HAVE_DUCKDB_V2
+		case DUCKDB_TYPE_TIMESTAMP_TZ_NS:
+#endif
+			if (!pdo_duckdb_format_timestamp(tid, data, row, buf, &len)) {
 				return false;
 			}
-			parts = duckdb_from_timestamp(ts);
-			if (!pdo_duckdb_format_date_part(duckdb_to_date(parts.date), buf, &dlen)) {
-				return false;
-			}
-			buf[dlen++] = ' ';
-			len = pdo_duckdb_format_time_part(parts.time, buf + dlen);
-			if (tid == DUCKDB_TYPE_TIMESTAMP_TZ) {
-				memcpy(buf + dlen + len, "+00", 3);
-				len += 3;
-			}
-			ZVAL_STRINGL(result, buf, dlen + len);
+			ZVAL_STRINGL(result, buf, len);
 			return true;
-		}
 		case DUCKDB_TYPE_INTERVAL:
 			return pdo_duckdb_interval_to_string(((duckdb_interval *)data)[row], result);
 		case DUCKDB_TYPE_UUID:
@@ -1965,7 +2022,6 @@ static bool pdo_duckdb_smart_append_fast_scalar(duckdb_type tid, duckdb_logical_
 		case DUCKDB_TYPE_HUGEINT:
 		case DUCKDB_TYPE_UHUGEINT:
 		case DUCKDB_TYPE_DECIMAL:
-		case DUCKDB_TYPE_TIMESTAMP:
 			ZVAL_UNDEF(&tmp);
 			if (!pdo_duckdb_fast_col_to_string(tid, lt, data, row, &tmp)) {
 				return false;
@@ -1974,24 +2030,31 @@ static bool pdo_duckdb_smart_append_fast_scalar(duckdb_type tid, duckdb_logical_
 				zval_ptr_dtor(&tmp);
 				return false;
 			}
-			if (escape_varchar && tid == DUCKDB_TYPE_TIMESTAMP) {
-				pdo_duckdb_smart_append_escaped_varchar(out, Z_STRVAL(tmp), Z_STRLEN(tmp));
-			} else {
-				pdo_duckdb_smart_appendl(out, Z_STRVAL(tmp), Z_STRLEN(tmp));
-			}
+			pdo_duckdb_smart_appendl(out, Z_STRVAL(tmp), Z_STRLEN(tmp));
 			zval_ptr_dtor(&tmp);
 			return true;
 		case DUCKDB_TYPE_DATE:
-		case DUCKDB_TYPE_TIME: {
-			char buf[32];
+		case DUCKDB_TYPE_TIME:
+		case DUCKDB_TYPE_TIMESTAMP_S:
+		case DUCKDB_TYPE_TIMESTAMP_MS:
+		case DUCKDB_TYPE_TIMESTAMP_NS:
+		case DUCKDB_TYPE_TIMESTAMP:
+		case DUCKDB_TYPE_TIMESTAMP_TZ:
+#ifdef HAVE_DUCKDB_V2
+		case DUCKDB_TYPE_TIMESTAMP_TZ_NS:
+#endif
+		{
+			char buf[64];
 			size_t len;
 
 			if (tid == DUCKDB_TYPE_DATE) {
 				if (!pdo_duckdb_format_date_part(((duckdb_date *)data)[row], buf, &len)) {
 					return false;
 				}
-			} else {
+			} else if (tid == DUCKDB_TYPE_TIME) {
 				len = pdo_duckdb_format_time_part(duckdb_from_time(((duckdb_time *)data)[row]), buf);
+			} else if (!pdo_duckdb_format_timestamp(tid, data, row, buf, &len)) {
+				return false;
 			}
 			if (escape_varchar) {
 				pdo_duckdb_smart_append_escaped_varchar(out, buf, len);
@@ -2242,7 +2305,14 @@ static pdo_duckdb_nested_render_type *pdo_duckdb_nested_render_type_build(
 		case DUCKDB_TYPE_HUGEINT:
 		case DUCKDB_TYPE_UHUGEINT:
 		case DUCKDB_TYPE_DATE:
+		case DUCKDB_TYPE_TIMESTAMP_S:
+		case DUCKDB_TYPE_TIMESTAMP_MS:
+		case DUCKDB_TYPE_TIMESTAMP_NS:
 		case DUCKDB_TYPE_TIMESTAMP:
+		case DUCKDB_TYPE_TIMESTAMP_TZ:
+#ifdef HAVE_DUCKDB_V2
+		case DUCKDB_TYPE_TIMESTAMP_TZ_NS:
+#endif
 		case DUCKDB_TYPE_TIME:
 		case DUCKDB_TYPE_FLOAT:
 		case DUCKDB_TYPE_DOUBLE:
@@ -3102,19 +3172,58 @@ enum {
 	PDO_DUCKDB_NATIVE_STRUCTURED,
 };
 
-/* duckdb_get_varchar() aborts the process on a finite TIMESTAMP_S or
- * TIMESTAMP_MS value outside the microsecond range. SQL casts cannot produce
- * one, but a database written through DuckDB's value API can hold it. */
-static zend_string *pdo_duckdb_stmt_timestamp_error(pdo_duckdb_stmt *S)
+/* The range of stored values that the fast renderers and duckdb_get_varchar()
+ * accept; false for types that cannot leave it. */
+static bool pdo_duckdb_timestamp_limits(duckdb_type tid, int64_t *low, int64_t *high)
+{
+	int64_t scale;
+
+	switch (tid) {
+		case DUCKDB_TYPE_TIMESTAMP_S: scale = INT64_C(1000000); break;
+		case DUCKDB_TYPE_TIMESTAMP_MS: scale = INT64_C(1000); break;
+		case DUCKDB_TYPE_TIMESTAMP:
+		case DUCKDB_TYPE_TIMESTAMP_TZ: scale = 1; break;
+		default: return false;
+	}
+	*low = PDO_DUCKDB_MIN_TIMESTAMP_MICROS / scale;
+	*high = INT64_MAX / scale;
+	return true;
+}
+
+/* One pass per chunk keeps the per-row check off the normal path. NULL slots
+ * may match, which only makes pdo_duckdb_stmt_render_timestamps() run. */
+static bool pdo_duckdb_chunk_has_extreme_timestamp(pdo_duckdb_stmt *S)
 {
 	for (idx_t c = 0; c < S->col_count; c++) {
-		duckdb_type tid = S->col_types[c];
+		int64_t low, high;
+		const int64_t *data;
+		bool found = false;
+
+		if (!pdo_duckdb_timestamp_limits(S->col_types[c], &low, &high)) {
+			continue;
+		}
+		data = duckdb_vector_get_data(duckdb_data_chunk_get_vector(S->chunk, c));
+		for (idx_t row = 0; row < S->chunk_size; row++) {
+			found |= data[row] < low || data[row] > high;
+		}
+		if (found) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* get_col() cannot fail, so render a top-level timestamp the fast renderers
+ * refuse here, with DuckDB's own text or error. Nested values get the same from
+ * the eager conversion. */
+static zend_result pdo_duckdb_stmt_render_timestamps(pdo_duckdb_stmt *S, zend_string **error)
+{
+	for (idx_t c = 0; c < S->col_count; c++) {
+		int64_t low, high, value;
 		duckdb_vector vector;
 		uint64_t *validity;
-		duckdb_timestamp scaled;
-		int64_t value;
 
-		if (tid != DUCKDB_TYPE_TIMESTAMP_S && tid != DUCKDB_TYPE_TIMESTAMP_MS) {
+		if (!pdo_duckdb_timestamp_limits(S->col_types[c], &low, &high)) {
 			continue;
 		}
 		vector = duckdb_data_chunk_get_vector(S->chunk, c);
@@ -3123,21 +3232,30 @@ static zend_string *pdo_duckdb_stmt_timestamp_error(pdo_duckdb_stmt *S)
 			continue;
 		}
 		value = ((int64_t *)duckdb_vector_get_data(vector))[S->cur];
-		if (tid == DUCKDB_TYPE_TIMESTAMP_S) {
-			duckdb_timestamp_s ts = { value };
-			if (duckdb_is_finite_timestamp_s(ts)
-					&& !pdo_duckdb_scaled_timestamp(value, INT64_C(1000000), &scaled)) {
-				return ZSTR_INIT_LITERAL("Conversion Error: Could not convert Timestamp(S) to Timestamp(US)", 0);
-			}
-		} else {
-			duckdb_timestamp_ms ts = { value };
-			if (duckdb_is_finite_timestamp_ms(ts)
-					&& !pdo_duckdb_scaled_timestamp(value, INT64_C(1000), &scaled)) {
-				return ZSTR_INIT_LITERAL("Conversion Error: Could not convert Timestamp(MS) to Timestamp(US)", 0);
+		/* +/-INT64_MAX are the infinities in every unit. */
+		if ((value >= low && value <= high) || value == INT64_MAX || value == -INT64_MAX) {
+			continue;
+		}
+		if (S->col_types[c] == DUCKDB_TYPE_TIMESTAMP_S || S->col_types[c] == DUCKDB_TYPE_TIMESTAMP_MS) {
+			bool seconds = S->col_types[c] == DUCKDB_TYPE_TIMESTAMP_S;
+			duckdb_timestamp scaled;
+
+			/* Past the microsecond range, only a database written through
+			 * DuckDB's value API. Name the failed step as DuckDB 1.5 does. */
+			if (!pdo_duckdb_scaled_timestamp(value, seconds ? INT64_C(1000000) : INT64_C(1000), &scaled)) {
+				*error = seconds
+					? ZSTR_INIT_LITERAL("Conversion Error: Could not convert Timestamp(S) to Timestamp(US)", 0)
+					: ZSTR_INIT_LITERAL("Conversion Error: Could not convert Timestamp(MS) to Timestamp(US)", 0);
+				return FAILURE;
 			}
 		}
+		pdo_duckdb_stmt_alloc_converted_row(S);
+		if (pdo_duckdb_value_render(vector, S->cur, S->chunk_size,
+				&S->row_canonical[c], error) == FAILURE) {
+			return FAILURE;
+		}
 	}
-	return NULL;
+	return SUCCESS;
 }
 
 static int pdo_duckdb_stmt_fetched_row(pdo_stmt_t *stmt)
@@ -3154,7 +3272,7 @@ static int pdo_duckdb_stmt_fetched_row(pdo_stmt_t *stmt)
 		goto failed;
 #endif
 	}
-	if (S->has_scaled_ts_cols && (error = pdo_duckdb_stmt_timestamp_error(S))) {
+	if (S->chunk_has_extreme_timestamp && pdo_duckdb_stmt_render_timestamps(S, &error) == FAILURE) {
 		goto failed;
 	}
 	/* Scalar columns are converted lazily by get_col(), except that native
@@ -3183,11 +3301,7 @@ static int pdo_duckdb_stmt_fetched_row(pdo_stmt_t *stmt)
 		if (!canonical && !native) {
 			continue;
 		}
-		if (!S->row_canonical) {
-			S->row_canonical = ecalloc(S->col_count, sizeof(zval));
-			S->row_values = ecalloc(S->col_count, sizeof(zval));
-			S->row_value_count = S->col_count;
-		}
+		pdo_duckdb_stmt_alloc_converted_row(S);
 		duckdb_vector vector = duckdb_data_chunk_get_vector(S->chunk, c);
 		uint64_t *validity = duckdb_vector_get_validity(vector);
 		if (validity && !duckdb_validity_row_is_valid(validity, S->cur)) {
@@ -3311,6 +3425,7 @@ static int pdo_duckdb_stmt_fetch(pdo_stmt_t *stmt,
 		pdo_duckdb_chunk_cache_load(S);
 		S->chunk_size = duckdb_data_chunk_get_size(S->chunk);
 		S->cur = 0;
+		S->chunk_has_extreme_timestamp = S->has_timestamp_cols && pdo_duckdb_chunk_has_extreme_timestamp(S);
 		if (S->chunk_size > 0) {
 			return pdo_duckdb_stmt_fetched_row(stmt);
 		}
