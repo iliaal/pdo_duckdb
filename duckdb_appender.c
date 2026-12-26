@@ -21,6 +21,7 @@
 #include "ext/pdo/php_pdo_driver.h"
 #include "php_pdo_duckdb.h"
 #include "php_pdo_duckdb_int.h"
+#include "duckdb_value.h"
 #include "zend_exceptions.h"
 #include "pdo_duckdb_arginfo.h"
 #include "duckdb_driver_arginfo.h"
@@ -48,11 +49,13 @@ static zend_class_entry *pdo_duckdb_ce; /* the Pdo\Duckdb PDO subclass */
 #define PDO_DUCKDB_CHK_STR_CAST   8u /* append the cast value, not the string */
 #define PDO_DUCKDB_CHK_UTF8       9u /* the string must be valid UTF-8 */
 #define PDO_DUCKDB_CHK_CAST      10u /* no probe: append the bridge's cast value */
+#define PDO_DUCKDB_CHK_JSON      11u /* the string must be valid JSON */
 #define PDO_DUCKDB_CHK_KINDS      5
 
 typedef struct {
 	pdo_duckdb_nested_render_type type;
 	bool tuple;
+	bool json; /* a VARCHAR that DuckDB declares as JSON */
 	pdd_bridge_bytes *names;
 } pdo_duckdb_appender_desc;
 
@@ -198,6 +201,16 @@ static void pdo_duckdb_appender_desc_fill(pdo_duckdb_nested_render_type *t)
 			}
 			pdo_duckdb_appender_desc_child(&t->children[1], t->logical_type, t->type, 1);
 			return;
+		case DUCKDB_TYPE_VARCHAR: {
+			/* JSON is the only VARCHAR that counts as structured. */
+			zend_string *message = NULL;
+
+			if (pdo_duckdb_value_is_structured(t->logical_type, &desc->json, &message) == FAILURE) {
+				zend_throw_exception_ex(php_pdo_get_exception(), 0, "Pdo\\Duckdb\\Appender: %s", ZSTR_VAL(message));
+				zend_string_release(message);
+			}
+			return;
+		}
 		default:
 			return;
 	}
@@ -839,7 +852,7 @@ static void pdo_duckdb_appender_plan_checks(pdo_duckdb_appender *a, idx_t c)
 	if (tid == DUCKDB_TYPE_VARCHAR) {
 		/* Every scalar casts to VARCHAR, but a flush refuses invalid UTF-8. */
 		memset(chk, PDO_DUCKDB_CHK_NONE, PDO_DUCKDB_CHK_KINDS);
-		*s = PDO_DUCKDB_CHK_UTF8;
+		*s = ((pdo_duckdb_appender_desc *)a->col_desc[c])->json ? PDO_DUCKDB_CHK_JSON : PDO_DUCKDB_CHK_UTF8;
 		return;
 	}
 	if (!a->col_probes[c]) {
@@ -1229,6 +1242,35 @@ static bool pdo_duckdb_appender_valid_utf8(const zend_string *s, uint32_t argpos
 	return false;
 }
 
+/* DuckDB's appender and nested value functions copy a string into JSON without
+ * parsing it, unlike a CAST, so json_type() would fail on the row later.
+ * nested_argpos is 0 for a scalar column. */
+static bool pdo_duckdb_appender_valid_json(pdo_duckdb_db_handle *H, const zend_string *s, uint32_t nested_argpos)
+{
+	pdd_bridge_error error = {0};
+	pdd_bridge_status status;
+
+	pdo_duckdb_instance_lock(H);
+	status = pdd_bridge_appender_check_json(H->conn, ZSTR_VAL(s), ZSTR_LEN(s), &error);
+	pdo_duckdb_instance_unlock(H);
+	if (status == PDD_BRIDGE_OK) {
+		return true;
+	}
+	if (!nested_argpos) {
+		pdo_duckdb_appender_bridge_throw(&error, "Failed to append value");
+		return false;
+	}
+	zend_try {
+		zend_value_error("Pdo\\Duckdb\\Appender::appendRow(): argument #%u contains a string that is not valid JSON: %s",
+			nested_argpos, error.data ? error.data : "unknown error");
+	} zend_catch {
+		pdd_bridge_error_free(&error);
+		zend_bailout();
+	} zend_end_try();
+	pdd_bridge_error_free(&error);
+	return false;
+}
+
 /* The scalar cast to a column type that has no CAST probe, such as ENUM or
  * UNION, or NULL with an exception. DUCKDB_TYPE_ANY builds the leaf unnarrowed,
  * as the native append passes it, so only invalid UTF-8 returns no leaf. */
@@ -1423,7 +1465,7 @@ typedef struct {
 	idx_t count;
 } pdo_duckdb_cell_input;
 
-static duckdb_value pdo_duckdb_build_value(zval *z, const pdo_duckdb_nested_render_type *t,
+static duckdb_value pdo_duckdb_build_value(pdo_duckdb_db_handle *H, zval *z, const pdo_duckdb_nested_render_type *t,
 	uint32_t argpos, int depth);
 
 static void pdo_duckdb_cell_input_free(pdo_duckdb_cell_input *input)
@@ -1438,7 +1480,7 @@ static void pdo_duckdb_cell_input_free(pdo_duckdb_cell_input *input)
 }
 
 /* depth starts at zero; argpos is the 1-based appendRow() argument number. */
-static duckdb_value pdo_duckdb_build_value_impl(zval *z, const pdo_duckdb_nested_render_type *t,
+static duckdb_value pdo_duckdb_build_value_impl(pdo_duckdb_db_handle *H, zval *z, const pdo_duckdb_nested_render_type *t,
 	uint32_t argpos, int depth, pdo_duckdb_cell_input *input)
 {
 	duckdb_type tid = t->type;
@@ -1481,6 +1523,11 @@ static duckdb_value pdo_duckdb_build_value_impl(zval *z, const pdo_duckdb_nested
 					argpos, zend_zval_value_name(z));
 			}
 		}
+		if (v && Z_TYPE_P(z) == IS_STRING && ((const pdo_duckdb_appender_desc *)t)->json
+			&& !pdo_duckdb_appender_valid_json(H, Z_STR_P(z), argpos)) {
+			duckdb_destroy_value(&v);
+			return NULL;
+		}
 		return v;
 	}
 
@@ -1521,7 +1568,7 @@ static duckdb_value pdo_duckdb_build_value_impl(zval *z, const pdo_duckdb_nested
 
 			if (ok) {
 				ZEND_HASH_FOREACH_VAL(ht, elem) {
-					duckdb_value cv = pdo_duckdb_build_value(elem, t->children[0], argpos, depth + 1);
+					duckdb_value cv = pdo_duckdb_build_value(H, elem, t->children[0], argpos, depth + 1);
 					if (!cv) { ok = false; break; }
 					vals[built++] = cv;
 				} ZEND_HASH_FOREACH_END();
@@ -1574,7 +1621,7 @@ static duckdb_value pdo_duckdb_build_value_impl(zval *z, const pdo_duckdb_nested
 					ok = false;
 					break;
 				}
-				cv = pdo_duckdb_build_value(fv, t->children[i], argpos, depth + 1);
+				cv = pdo_duckdb_build_value(H, fv, t->children[i], argpos, depth + 1);
 				if (!cv) { ok = false; break; }
 				vals[built++] = cv;
 			}
@@ -1616,9 +1663,9 @@ static duckdb_value pdo_duckdb_build_value_impl(zval *z, const pdo_duckdb_nested
 				} else {
 					ZVAL_LONG(&ztmp, (zend_long)nkey);
 				}
-				kv = keys[built] = pdo_duckdb_build_value(&ztmp, t->children[0], argpos, depth + 1);
+				kv = keys[built] = pdo_duckdb_build_value(H, &ztmp, t->children[0], argpos, depth + 1);
 				if (!kv) { ok = false; break; }
-				vv = vals[built] = pdo_duckdb_build_value(val, t->children[1], argpos, depth + 1);
+				vv = vals[built] = pdo_duckdb_build_value(H, val, t->children[1], argpos, depth + 1);
 				if (!vv) { ok = false; break; }
 				built++;
 			} ZEND_HASH_FOREACH_END();
@@ -1638,7 +1685,7 @@ static duckdb_value pdo_duckdb_build_value_impl(zval *z, const pdo_duckdb_nested
 	}
 }
 
-static duckdb_value pdo_duckdb_build_value(zval *z, const pdo_duckdb_nested_render_type *t,
+static duckdb_value pdo_duckdb_build_value(pdo_duckdb_db_handle *H, zval *z, const pdo_duckdb_nested_render_type *t,
 	uint32_t argpos, int depth)
 {
 	pdo_duckdb_cell_input *input;
@@ -1646,11 +1693,11 @@ static duckdb_value pdo_duckdb_build_value(zval *z, const pdo_duckdb_nested_rend
 	zval *const dereferenced = Z_ISREF_P(z) ? Z_REFVAL_P(z) : z;
 
 	if (Z_TYPE_P(dereferenced) != IS_ARRAY || t->type == DUCKDB_TYPE_VARIANT) {
-		return pdo_duckdb_build_value_impl(z, t, argpos, depth, NULL);
+		return pdo_duckdb_build_value_impl(H, z, t, argpos, depth, NULL);
 	}
 	input = ecalloc(1, sizeof(*input));
 	zend_try {
-		value = pdo_duckdb_build_value_impl(z, t, argpos, depth, input);
+		value = pdo_duckdb_build_value_impl(H, z, t, argpos, depth, input);
 	} zend_catch {
 		pdo_duckdb_cell_input_free(input);
 		zend_bailout();
@@ -1775,6 +1822,12 @@ static bool pdo_duckdb_appender_append_row(pdo_duckdb_appender *a, zval *args, u
 							return false;
 						}
 						break;
+					case PDO_DUCKDB_CHK_JSON:
+						if (!pdo_duckdb_appender_valid_utf8(Z_STR_P(v), i + 1)
+							|| !pdo_duckdb_appender_valid_json(a->H, Z_STR_P(v), 0)) {
+							return false;
+						}
+						break;
 					case PDO_DUCKDB_CHK_CAST:
 						if (!pdo_duckdb_appender_row_values_init(&built, built_out, argc)) {
 							return false;
@@ -1802,7 +1855,7 @@ static bool pdo_duckdb_appender_append_row(pdo_duckdb_appender *a, zval *args, u
 				if (!pdo_duckdb_appender_row_values_init(&built, built_out, argc)) {
 					return false;
 				}
-				built[i] = pdo_duckdb_build_value(v, a->col_desc[i], i + 1, 0);
+				built[i] = pdo_duckdb_build_value(a->H, v, a->col_desc[i], i + 1, 0);
 				if (!built[i]) {
 					return false;
 				}

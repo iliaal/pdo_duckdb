@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `appendRow()` rejects malformed JSON strings for `JSON` columns and nested `JSON`
+  values, and keeps the buffered rows. It stored them, so `json_type()` failed on
+  those rows, and `COPY` to a JSON file invalidated the database on DuckDB 2.0.
 - On DuckDB 1.5, fetching a stored `TIMESTAMP_NS` value on 1677-09-21 aborted
   the PHP process, or failed when it was nested. It now returns the value.
 - On DuckDB 1.5 and 2.0.0, fetching a `TIMESTAMP`, `TIMESTAMPTZ`,

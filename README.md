@@ -250,6 +250,8 @@ probe every time. This covers invalid strings
 (e.g. `'not-a-date'` into `DATE`), uncastable booleans and numbers, and numeric
 overflow. Types without a probe, such as `ENUM`, `UNION`, `BIGNUM`, and
 `GEOMETRY`, are cast before the append.
+A string for a `JSON` column has to be valid JSON, as in an SQL `CAST`:
+malformed text throws a `PDOException`, or a `ValueError` inside a nested column.
 A string for a top-level `TIMESTAMPTZ` or `TIMESTAMPTZ_NS` column stores the
 instant its offset (`+05:30`, `Z`) or time zone name gives. Without either it is
 read as UTC, while an SQL `CAST` uses the session `TimeZone`. Nested columns
