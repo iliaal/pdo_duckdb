@@ -1511,6 +1511,13 @@ static duckdb_value pdo_duckdb_build_value_impl(pdo_duckdb_db_handle *H, zval *z
 			zend_type_error("Pdo\\Duckdb\\Appender::appendRow(): argument #%u expects an array for a nested column", argpos);
 			return NULL;
 		}
+		/* Check the string before building its value: a memory_limit bailout in
+		 * the error path would skip the value's cleanup. */
+		if (Z_TYPE_P(z) == IS_STRING && ((const pdo_duckdb_appender_desc *)t)->json
+			&& (!pdo_duckdb_appender_valid_utf8(Z_STR_P(z), argpos)
+				|| !pdo_duckdb_appender_valid_json(H, Z_STR_P(z), argpos))) {
+			return NULL;
+		}
 		v = pdo_duckdb_make_leaf(z, tid, argpos);
 		if (!v && !EG(exception)) {
 			/* make_leaf throws on an out-of-range integer; only report an
@@ -1522,11 +1529,6 @@ static duckdb_value pdo_duckdb_build_value_impl(pdo_duckdb_db_handle *H, zval *z
 				zend_type_error("Pdo\\Duckdb\\Appender::appendRow(): argument #%u is of unsupported type %s",
 					argpos, zend_zval_value_name(z));
 			}
-		}
-		if (v && Z_TYPE_P(z) == IS_STRING && ((const pdo_duckdb_appender_desc *)t)->json
-			&& !pdo_duckdb_appender_valid_json(H, Z_STR_P(z), argpos)) {
-			duckdb_destroy_value(&v);
-			return NULL;
 		}
 		return v;
 	}
