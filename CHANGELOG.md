@@ -114,9 +114,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `appendRow()` skips the `CAST` probe for `TIMESTAMPTZ` strings with an offset:
   1,000 of them appended in 1.40 ms, not 232 ms (median of 7; Linux x86-64,
   Intel Xeon Processor, PHP 8.3.6, DuckDB 2.0.1).
-- On DuckDB 2.0, `appendRow()` probes only strings that fail to cast: 1,000 rows
-  of `UUID`, `BOOLEAN`, `TIME` and ISO 8601 `TIMESTAMP` strings took 4.87 ms, not
-  1,588 ms (median of 7; Linux x86-64, Intel Xeon @ 2.10GHz, DuckDB 2.0.1).
+- `appendRow()` probes only strings that fail to cast, except `TIMESTAMP_S`,
+  `TIMESTAMP_MS` and `TIMESTAMP_NS` strings on DuckDB 1.5: 1,000 rows of `UUID`,
+  `BOOLEAN`, `TIME` and ISO 8601 `TIMESTAMP` strings took 4.87 ms, not 1,588 ms
+  (median of 7; Linux x86-64, Intel Xeon @ 2.10GHz, DuckDB 2.0.1).
 - Render offsets directly when fetching top-level non-NULL `TIMETZ` strings.
   On Linux x86-64 (PHP 8.4.28, DuckDB 2.0.1), querying and fetching 65,536
   shift rows with two `TIMETZ` columns took 15.05 ms instead of 18.29 ms,
