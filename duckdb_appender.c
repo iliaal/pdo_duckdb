@@ -35,6 +35,7 @@ static zend_class_entry *pdo_duckdb_ce; /* the Pdo\Duckdb PDO subclass */
 
 #define PDO_DUCKDB_APPENDER_COL_NESTED 1u
 #define PDO_DUCKDB_APPENDER_COL_BLOB   2u
+#define PDO_DUCKDB_APPENDER_COL_PROBE_OWNER 4u
 
 /* Per-column, per-scalar-kind pre-append validation, indexed by
  * Z_TYPE - IS_FALSE (false, true, long, double, string). */
@@ -286,11 +287,43 @@ static bool pdo_duckdb_appender_probe_sql(duckdb_type tid, duckdb_logical_type l
 	return true;
 }
 
-static duckdb_prepared_statement pdo_duckdb_appender_prepare_probe(pdo_duckdb_db_handle *H, duckdb_type tid, duckdb_logical_type lt)
+/* DuckDB supports DECIMAL precision 1..38 and scale 0..precision.
+ * Keep the cache local to construction: native ownership stays in col_flags. */
+#define PDO_DUCKDB_PROBE_DECIMAL_DIM 39
+#ifdef HAVE_DUCKDB_V2
+#define PDO_DUCKDB_PROBE_TYPE_COUNT (DUCKDB_TYPE_TIMESTAMP_TZ_NS + 1)
+#else
+#define PDO_DUCKDB_PROBE_TYPE_COUNT (DUCKDB_TYPE_TIME_NS + 1)
+#endif
+typedef struct {
+	duckdb_prepared_statement scalar[PDO_DUCKDB_PROBE_TYPE_COUNT];
+	duckdb_prepared_statement decimal[PDO_DUCKDB_PROBE_DECIMAL_DIM][PDO_DUCKDB_PROBE_DECIMAL_DIM];
+} pdo_duckdb_appender_probe_cache;
+
+static duckdb_prepared_statement pdo_duckdb_appender_prepare_probe(pdo_duckdb_appender *a, idx_t c,
+	pdo_duckdb_appender_probe_cache *cache)
 {
-	duckdb_prepared_statement probe = NULL;
+	pdo_duckdb_db_handle *H = a->H;
+	duckdb_type tid = a->col_type_ids[c];
+	duckdb_logical_type lt = a->col_types[c];
+	duckdb_prepared_statement probe = NULL, *slot = NULL;
 	char *sql = NULL;
 
+	/* Identical CAST SQL uses the same prepared statement within this
+	 * appender. Every execution binds its sole parameter anew under the
+	 * connection lock. DECIMAL requires matching width AND scale.
+	 * An unsuccessful preparation leaves its slot empty for the next retry. */
+	if (tid == DUCKDB_TYPE_DECIMAL) {
+		uint8_t width = duckdb_decimal_width(lt), scale = duckdb_decimal_scale(lt);
+		if (width < PDO_DUCKDB_PROBE_DECIMAL_DIM && scale < PDO_DUCKDB_PROBE_DECIMAL_DIM) {
+			slot = &cache->decimal[width][scale];
+		}
+	} else if ((unsigned)tid < PDO_DUCKDB_PROBE_TYPE_COUNT) {
+		slot = &cache->scalar[tid];
+	}
+	if (slot && *slot) {
+		return *slot;
+	}
 	if (!pdo_duckdb_appender_probe_sql(tid, lt, &sql)) {
 		return NULL;
 	}
@@ -306,6 +339,10 @@ static duckdb_prepared_statement pdo_duckdb_appender_prepare_probe(pdo_duckdb_db
 		pdo_duckdb_instance_unlock(H);
 		efree(sql);
 		return NULL;
+	}
+	a->col_flags[c] |= PDO_DUCKDB_APPENDER_COL_PROBE_OWNER;
+	if (slot) {
+		*slot = probe;
 	}
 	pdo_duckdb_instance_unlock(H);
 	efree(sql);
@@ -489,7 +526,7 @@ static void pdo_duckdb_appender_release_native(pdo_duckdb_appender *a)
 	if (a->col_probes) {
 		idx_t c;
 		for (c = 0; c < a->ncols; c++) {
-			if (a->col_probes[c]) {
+			if (a->col_flags[c] & PDO_DUCKDB_APPENDER_COL_PROBE_OWNER) {
 				duckdb_destroy_prepare(&a->col_probes[c]);
 			}
 		}
@@ -1072,8 +1109,9 @@ static void pdo_duckdb_appender_create_impl(INTERNAL_FUNCTION_PARAMETERS)
 				a->col_flags[c] |= PDO_DUCKDB_APPENDER_COL_BLOB;
 			}
 		}
-		/* One cached "SELECT CAST(? AS <T>)" probe per spellable scalar
-		 * column; pdo_duckdb_appender_plan_checks() covers the others. */
+		pdo_duckdb_appender_probe_cache cache = {0};
+		/* Cache one "SELECT CAST(? AS <T>)" probe per distinct spellable
+		 * scalar type; pdo_duckdb_appender_plan_checks() covers the others. */
 		a->col_desc = ecalloc(a->ncols, sizeof(pdo_duckdb_nested_render_type *));
 		a->col_probes = ecalloc(a->ncols, sizeof(duckdb_prepared_statement));
 		for (c = 0; c < a->ncols; c++) {
@@ -1087,8 +1125,7 @@ static void pdo_duckdb_appender_create_impl(INTERNAL_FUNCTION_PARAMETERS)
 				RETURN_THROWS();
 			}
 			if (!(a->col_flags[c] & PDO_DUCKDB_APPENDER_COL_NESTED)) {
-				a->col_probes[c] = pdo_duckdb_appender_prepare_probe(
-					H, a->col_type_ids[c], a->col_types[c]);
+				a->col_probes[c] = pdo_duckdb_appender_prepare_probe(a, c, &cache);
 				if (EG(exception)) {
 					zval_ptr_dtor(return_value);
 					ZVAL_NULL(return_value);
