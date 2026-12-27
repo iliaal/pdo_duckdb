@@ -1,5 +1,5 @@
 --TEST--
-pdo_duckdb: nested BLOB, BIT, INTERVAL, TIMETZ, TIME_NS and ENUM leaves are fetched without building a DuckDB value
+pdo_duckdb: nested BLOB, INTERVAL, TIMETZ, TIME_NS and ENUM leaves are fetched without building a DuckDB value
 --EXTENSIONS--
 pdo
 pdo_duckdb
@@ -19,7 +19,6 @@ require __DIR__ . '/bound_symbols.inc';
 require __DIR__ . '/duckdb_v2.inc';
 $cases = [
     "'a\\x00b'::BLOB" => 0,
-    "'101'::BIT" => 0,
     "INTERVAL '3 days 04:05:06'" => 0,
     "'10:00:00+02'::TIMETZ" => 0,
     "'10:00:00+05:30:15'::TIMETZ" => 0,
@@ -31,6 +30,7 @@ $cases = [
     /* DuckDB's value renderer still handles these. */
     "'w1'::e1025" => 1,
     "'24:00:00'::TIME_NS" => 1,
+    "'101'::BIT" => 1,
 ];
 $setup = '';
 foreach ([1024, 1025] as $n) {

@@ -2134,7 +2134,6 @@ static bool pdo_duckdb_smart_append_fast_scalar(const pdo_duckdb_nested_render_t
 		case DUCKDB_TYPE_HUGEINT:
 		case DUCKDB_TYPE_UHUGEINT:
 		case DUCKDB_TYPE_DECIMAL:
-		case DUCKDB_TYPE_BIT:
 			ZVAL_UNDEF(&tmp);
 			if (!pdo_duckdb_fast_col_to_string(tid, type->logical_type, data, row, &tmp)) {
 				return false;
@@ -2466,11 +2465,13 @@ static pdo_duckdb_nested_render_type *pdo_duckdb_nested_render_type_build(
 		case DUCKDB_TYPE_VARCHAR:
 		case DUCKDB_TYPE_UUID:
 		case DUCKDB_TYPE_BLOB:
-		case DUCKDB_TYPE_BIT:
 		case DUCKDB_TYPE_INTERVAL:
 		case DUCKDB_TYPE_TIME_TZ:
 		case DUCKDB_TYPE_TIME_NS:
 			return type;
+		/* BIT stays with DuckDB's renderer: pdo_duckdb_bit_to_string() copies the
+		 * whole value at once, and some PHP builds kill the process when such an
+		 * allocation passes twice the memory_limit. */
 		case DUCKDB_TYPE_ENUM:
 			if (pdo_duckdb_cache_nested_enum_type(type, lt)) {
 				return type;
