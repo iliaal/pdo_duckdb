@@ -44,6 +44,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rows with nullable 32-element VARCHAR lists took 43.80 ms instead of
   79.38 ms (median of nine alternating process pairs, PHP 8.4.28, DuckDB
   2.0.1, one thread, AMD EPYC 9V74 Linux x86-64); values are unchanged.
+- Appender creation shares a prepared CAST probe among columns with the
+  same scalar type (including identical DECIMAL width and scale). For
+  synthetic 28-column telemetry batches, 60 appenders inserting 16 rows
+  each took 69% less median paired CPU time (1,864.89 to 747.79 ms
+  raw medians, seven randomized pairs; PHP 8.4.28, DuckDB 2.0.1,
+  Linux x86-64 AMD EPYC 9V74, one thread). Values and validation errors
+  are unchanged; single-column and distinct-type tables do not share probes.
 - With `PDO::DUCKDB_ATTR_NATIVE_STRUCTURES`, 20,000 `INTEGER`/`DATE`/`DECIMAL` structs
   took 23.7 ms instead of 68.8 ms, and three-date lists 14.1 ms instead of 52.5 ms (`fetch()`,
   median of 45 runs, one thread, PHP 8.3.6, DuckDB 2.0.1, x86-64 Intel Xeon 2.30GHz).
