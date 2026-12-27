@@ -17,6 +17,10 @@ pdd_bridge_status pdd_bridge_appender_create(duckdb_connection connection,
 pdd_bridge_status pdd_bridge_appender_cast(duckdb_value input, duckdb_logical_type type,
     duckdb_value *out, pdd_bridge_error *error);
 
+/* Fails with DuckDB's own message unless the connection can cast this valid UTF-8 text to JSON. */
+pdd_bridge_status pdd_bridge_appender_check_json(duckdb_connection connection, const char *data, size_t length,
+    pdd_bridge_error *error);
+
 #ifdef __cplusplus
 }
 #endif

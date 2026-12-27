@@ -235,3 +235,22 @@ extern "C" pdd_bridge_status pdd_bridge_appender_cast(duckdb_value input, duckdb
         }
     });
 }
+
+extern "C" pdd_bridge_status pdd_bridge_appender_check_json(duckdb_connection connection, const char *data,
+    size_t length, pdd_bridge_error *error) {
+    return pdd_bridge::guard(error, [&]() {
+        pdd_bridge::require(connection != nullptr && data != nullptr, "Missing Appender JSON argument");
+        auto &context = *reinterpret_cast<duckdb::Connection *>(connection)->context;
+        const duckdb::Value text(std::string(data, length));
+        duckdb::string message;
+#if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
+        const bool valid = text.TryCastAs(context, duckdb::LogicalType::JSON(), &message).has_value();
+#else
+        duckdb::Value json;
+        const bool valid = text.TryCastAs(context, duckdb::LogicalType::JSON(), json, &message);
+#endif
+        if (!valid) {
+            throw std::runtime_error(message);
+        }
+    });
+}
