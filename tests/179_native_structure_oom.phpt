@@ -25,6 +25,9 @@ $queries = [
  "list_resize([]::VARCHAR[], 600000, repeat('x',128))",
  'list_resize([]::DOUBLE[], 3000000, 123456789.1255)',
  "list_resize([]::UUID[], 1000000, '80000000-0000-0000-0000-000000000001'::UUID)",
+ "list_resize([]::UBIGINT[], 1000000, '18446744073709551615'::UBIGINT)",
+ "list_resize([]::HUGEINT[], 1000000, '-170141183460469231731687303715884105728'::HUGEINT)",
+ "list_resize([]::UHUGEINT[], 1000000, '340282366920938463463374607431768211455'::UHUGEINT)",
 ];
 $st = $db->query('SELECT [7] AS ready, 7 AS bound, ' . $queries[(int)$argv[1]] . ' AS exhausted');
 $bound = 'unchanged';
@@ -52,7 +55,7 @@ $env = getenv();
 if (($env['USE_ZEND_ALLOC'] ?? '') !== '0' || ($env['USE_TRACKED_ALLOC'] ?? '') !== '1') {
     $env['USE_ZEND_ALLOC'] = '1';
 }
-for ($kind=0; $kind<9; $kind++) {
+for ($kind=0; $kind<12; $kind++) {
     $cmd = $php . ' -d memory_limit=32M -d display_errors=1 -r ' . escapeshellarg($child) . ' -- ' . $kind;
     $proc = proc_open($cmd, [1=>['pipe','w'],2=>['redirect',1]], $pipes, null, $env);
     $output = stream_get_contents($pipes[1]);
@@ -75,3 +78,6 @@ conversion 5 OOM cleanup OK
 conversion 6 OOM cleanup OK
 conversion 7 OOM cleanup OK
 conversion 8 OOM cleanup OK
+conversion 9 OOM cleanup OK
+conversion 10 OOM cleanup OK
+conversion 11 OOM cleanup OK
