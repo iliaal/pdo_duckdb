@@ -5,7 +5,7 @@ pdo
 pdo_duckdb
 --FILE--
 <?php
-$db = new PDO('duckdb::memory:;threads=1');
+$db = PHP_VERSION_ID >= 80400 ? PDO::connect('duckdb::memory:;threads=1') : new PDO('duckdb::memory:;threads=1');
 $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $db->exec("CREATE TYPE money AS DECIMAL(4,1)");
 $db->exec("CREATE TABLE t (a INTEGER, b DECIMAL(4,1), c INTEGER, d DECIMAL(4,2),
