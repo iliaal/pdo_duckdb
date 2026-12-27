@@ -100,6 +100,10 @@ typedef struct _pdo_duckdb_nested_render_type {
 	uint8_t decimal_width;
 	uint8_t decimal_scale;
 	duckdb_type decimal_internal;
+	/* ENUM labels, each rendered at its first use by the direct renderer. */
+	pdd_bridge_bytes *enum_labels;
+	uint32_t enum_size;
+	bool enum_two_byte;
 	idx_t child_count;
 	struct _pdo_duckdb_nested_render_type **children;
 	char **child_names;

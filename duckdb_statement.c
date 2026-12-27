@@ -1991,8 +1991,92 @@ static bool pdo_duckdb_nested_float_to_smart_str(duckdb_type tid, void *data, id
 	return true;
 }
 
-static bool pdo_duckdb_smart_append_fast_scalar(duckdb_type tid, duckdb_logical_type lt, void *data, idx_t row, smart_str *out, bool escape_varchar)
+/* IsRegularCharacter() in DuckDB's blob.cpp. Blob::ToString() writes the other
+ * bytes as \xHH. */
+static zend_always_inline bool pdo_duckdb_blob_byte_is_regular(unsigned char c)
 {
+	return c >= 32 && c <= 126 && c != '\\' && c != '\'' && c != '"';
+}
+
+static void pdo_duckdb_smart_append_blob(smart_str *out, const char *p, size_t len, bool escape)
+{
+	static const char hex[] = "0123456789ABCDEF";
+	char buf[512];
+	size_t used = 0;
+	bool regular = true;
+	bool quote = false;
+
+	for (size_t i = 0; i < len; i++) {
+		unsigned char c = (unsigned char)p[i];
+		if (!pdo_duckdb_blob_byte_is_regular(c)) {
+			regular = false;
+		} else if (pdo_duckdb_varchar_quote_table[c]) {
+			quote = true;
+		}
+	}
+	if (regular) {
+		if (escape) {
+			pdo_duckdb_smart_append_escaped_varchar(out, p, len);
+		} else {
+			pdo_duckdb_smart_appendl(out, p, len);
+		}
+		return;
+	}
+	/* The \xHH text holds a backslash, which only DuckDB 2.0 quotes. */
+	quote = escape && (quote || p[0] == ' ' || p[len - 1] == ' '
+		|| pdo_duckdb_varchar_quote_table['\\']);
+	if (quote) {
+		pdo_duckdb_smart_appendc(out, '\'');
+	}
+	for (size_t i = 0; i < len && !PDO_DUCKDB_HAS_OOM(); i++) {
+		unsigned char c = (unsigned char)p[i];
+		if (pdo_duckdb_blob_byte_is_regular(c)) {
+			buf[used++] = (char)c;
+		} else {
+			buf[used++] = '\\';
+			if (quote) {
+				buf[used++] = '\\';
+			}
+			buf[used++] = 'x';
+			buf[used++] = hex[c >> 4];
+			buf[used++] = hex[c & 15];
+		}
+		if (used > sizeof(buf) - 5) {
+			pdo_duckdb_smart_appendl(out, buf, used);
+			used = 0;
+		}
+	}
+	pdo_duckdb_smart_appendl(out, buf, used);
+	if (quote) {
+		pdo_duckdb_smart_appendc(out, '\'');
+	}
+}
+
+static bool pdo_duckdb_smart_append_enum(const pdo_duckdb_nested_render_type *type,
+		void *data, idx_t row, smart_str *out, bool escape)
+{
+	uint32_t idx = type->enum_two_byte ? ((uint16_t *)data)[row] : ((uint8_t *)data)[row];
+	pdd_bridge_bytes *label;
+
+	if (idx >= type->enum_size) {
+		return false;
+	}
+	label = &type->enum_labels[idx];
+	if (!label->data && !pdo_duckdb_enum_label(type->logical_type, idx, label)) {
+		return false;
+	}
+	if (escape) {
+		pdo_duckdb_smart_append_escaped_varchar(out, label->data, label->length);
+	} else {
+		pdo_duckdb_smart_appendl(out, label->data, label->length);
+	}
+	return true;
+}
+
+static bool pdo_duckdb_smart_append_fast_scalar(const pdo_duckdb_nested_render_type *type, void *data, idx_t row, smart_str *out, bool escape_varchar)
+{
+	const duckdb_type tid = type->type;
+	bool may_need_quotes = false;
 	zval tmp;
 
 	switch (tid) {
@@ -2031,18 +2115,39 @@ static bool pdo_duckdb_smart_append_fast_scalar(duckdb_type tid, duckdb_logical_
 	}
 
 	switch (tid) {
+		case DUCKDB_TYPE_TIME_TZ:
+#ifndef HAVE_DUCKDB_V2
+		{
+			/* DuckDB 1.5 writes the offset +09:00:01 as +09:01. Its renderer
+			 * keeps nested text equal to CAST(... AS VARCHAR) there. */
+			int32_t offset = duckdb_from_time_tz(((duckdb_time_tz *)data)[row]).offset;
+			if (offset % 60 != 0 && offset % 3600 / 60 == 0) {
+				return false;
+			}
+		}
+#endif
+			ZEND_FALLTHROUGH;
+		case DUCKDB_TYPE_TIME_NS:
+		case DUCKDB_TYPE_INTERVAL:
+			may_need_quotes = escape_varchar;
+			ZEND_FALLTHROUGH;
 		case DUCKDB_TYPE_HUGEINT:
 		case DUCKDB_TYPE_UHUGEINT:
 		case DUCKDB_TYPE_DECIMAL:
+		case DUCKDB_TYPE_BIT:
 			ZVAL_UNDEF(&tmp);
-			if (!pdo_duckdb_fast_col_to_string(tid, lt, data, row, &tmp)) {
+			if (!pdo_duckdb_fast_col_to_string(tid, type->logical_type, data, row, &tmp)) {
 				return false;
 			}
 			if (Z_TYPE(tmp) != IS_STRING) {
 				zval_ptr_dtor(&tmp);
 				return false;
 			}
-			pdo_duckdb_smart_appendl(out, Z_STRVAL(tmp), Z_STRLEN(tmp));
+			if (may_need_quotes) {
+				pdo_duckdb_smart_append_escaped_varchar(out, Z_STRVAL(tmp), Z_STRLEN(tmp));
+			} else {
+				pdo_duckdb_smart_appendl(out, Z_STRVAL(tmp), Z_STRLEN(tmp));
+			}
 			zval_ptr_dtor(&tmp);
 			return true;
 		case DUCKDB_TYPE_DATE:
@@ -2094,6 +2199,15 @@ static bool pdo_duckdb_smart_append_fast_scalar(duckdb_type tid, duckdb_logical_
 			}
 			return true;
 		}
+		case DUCKDB_TYPE_BLOB: {
+			duckdb_string_t s = ((duckdb_string_t *)data)[row];
+
+			pdo_duckdb_smart_append_blob(out, duckdb_string_t_data(&s),
+				(size_t)duckdb_string_t_length(s), escape_varchar);
+			return true;
+		}
+		case DUCKDB_TYPE_ENUM:
+			return pdo_duckdb_smart_append_enum(type, data, row, out, escape_varchar);
 		case DUCKDB_TYPE_FLOAT:
 		case DUCKDB_TYPE_DOUBLE:
 			return pdo_duckdb_nested_float_to_smart_str(tid, data, row, out);
@@ -2140,6 +2254,21 @@ static bool pdo_duckdb_cache_nested_decimal_type(pdo_duckdb_nested_render_type *
 	}
 }
 
+#define PDO_DUCKDB_NESTED_ENUM_LABELS_MAX 1024
+
+static bool pdo_duckdb_cache_nested_enum_type(pdo_duckdb_nested_render_type *type, duckdb_logical_type lt)
+{
+	type->enum_size = duckdb_enum_dictionary_size(lt);
+	/* The labels live for one execution, so a table for a larger dictionary
+	 * could cost more than a short result saves. */
+	if (type->enum_size > PDO_DUCKDB_NESTED_ENUM_LABELS_MAX) {
+		return false;
+	}
+	type->enum_two_byte = duckdb_enum_internal_type(lt) == DUCKDB_TYPE_USMALLINT;
+	type->enum_labels = calloc(type->enum_size, sizeof(*type->enum_labels));
+	return type->enum_labels != NULL;
+}
+
 static void pdo_duckdb_nested_render_type_destroy(pdo_duckdb_nested_render_type *type)
 {
 	idx_t i;
@@ -2155,6 +2284,12 @@ static void pdo_duckdb_nested_render_type_destroy(pdo_duckdb_nested_render_type 
 	}
 	free(type->children);
 	free(type->child_names);
+	if (type->enum_labels) {
+		for (i = 0; i < type->enum_size; i++) {
+			pdd_bridge_bytes_free(&type->enum_labels[i]);
+		}
+		free(type->enum_labels);
+	}
 	if (type->owns_logical_type && type->logical_type) {
 		duckdb_destroy_logical_type(&type->logical_type);
 	}
@@ -2330,7 +2465,17 @@ static pdo_duckdb_nested_render_type *pdo_duckdb_nested_render_type_build(
 		case DUCKDB_TYPE_DOUBLE:
 		case DUCKDB_TYPE_VARCHAR:
 		case DUCKDB_TYPE_UUID:
+		case DUCKDB_TYPE_BLOB:
+		case DUCKDB_TYPE_BIT:
+		case DUCKDB_TYPE_INTERVAL:
+		case DUCKDB_TYPE_TIME_TZ:
+		case DUCKDB_TYPE_TIME_NS:
 			return type;
+		case DUCKDB_TYPE_ENUM:
+			if (pdo_duckdb_cache_nested_enum_type(type, lt)) {
+				return type;
+			}
+			break;
 		case DUCKDB_TYPE_DECIMAL:
 			if (pdo_duckdb_cache_nested_decimal_type(type, lt)) {
 				return type;
@@ -2429,7 +2574,7 @@ static bool pdo_duckdb_fast_nested_leaves_to_smart_str(duckdb_vector child, idx_
 		} else if (type->type == DUCKDB_TYPE_DECIMAL) {
 			if (!pdo_duckdb_smart_append_nested_decimal(type, data, row, out)) return false;
 		} else if (!pdo_duckdb_smart_append_fast_scalar(
-				type->type, type->logical_type, data, row, out, escape_varchar)) {
+				type, data, row, out, escape_varchar)) {
 			return false;
 		}
 	}
@@ -2452,7 +2597,7 @@ static zend_always_inline bool pdo_duckdb_fast_nested_map_leaf(
 		pdo_duckdb_smart_appends(out, "NULL");
 		return true;
 	}
-	return pdo_duckdb_smart_append_fast_scalar(type->type, type->logical_type, data, row, out, true);
+	return pdo_duckdb_smart_append_fast_scalar(type, data, row, out, true);
 }
 
 static bool pdo_duckdb_fast_nested_map_leaves(duckdb_vector kvec, duckdb_vector vvec,
@@ -2647,7 +2792,7 @@ static bool pdo_duckdb_fast_nested_cell_to_smart_str(duckdb_vector vec, idx_t ro
 			return pdo_duckdb_smart_append_nested_decimal(type, data, row, out);
 		default:
 			return pdo_duckdb_smart_append_fast_scalar(
-				type->type, type->logical_type, data, row, out, escape_varchar);
+				type, data, row, out, escape_varchar);
 	}
 }
 
