@@ -620,7 +620,8 @@ static zend_result pdo_duckdb_value_native_impl(pdo_duckdb_value_context *contex
 				}
 				return SUCCESS;
 			}
-			if (pdd_bridge_value_flat_uuid_data(child, &data)) {
+			leaf_type = pdd_bridge_value_flat_formatted_integer_data(child, &data);
+			if (leaf_type != DUCKDB_TYPE_INVALID) {
 				if (pdo_duckdb_value_depth(context, depth + 1) == FAILURE) return FAILURE;
 				uint64_t *child_validity = duckdb_vector_get_validity(child);
 				for (idx_t i = 0; i < count; i++) {
@@ -628,8 +629,8 @@ static zend_result pdo_duckdb_value_native_impl(pdo_duckdb_value_context *contex
 					if (child_validity && !duckdb_validity_row_is_valid(child_validity, index)) {
 						ZVAL_NULL(&frame->item);
 					} else {
-						/* UUID's scalar formatter always handles this physical layout. */
-						pdo_duckdb_fast_col_to_string(DUCKDB_TYPE_UUID, NULL, (void *)data,
+						/* These types always have a scalar formatter for this layout. */
+						pdo_duckdb_fast_col_to_string(leaf_type, NULL, (void *)data,
 							index, &frame->item);
 					}
 					pdo_duckdb_value_append(out, &frame->item);

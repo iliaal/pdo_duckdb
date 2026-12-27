@@ -22,6 +22,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- With native structured fetches, nonempty LIST and fixed ARRAY values of
+  flat, unaliased UBIGINT, HUGEINT and UHUGEINT elements use the scalar
+  decimal-string formatter directly. On 4,099 stored shipment rows with
+  nullable 32-element UBIGINT ID lists, logical-type lookups fell from
+  129,277 to 8,198. Median query-and-fetch CPU time fell
+  from 599.44 to 418.31 ms across 15 repetitions per process (11 randomized
+  pairs, PHP 8.4.28, DuckDB 2.0.1, one thread, Linux x86-64 AMD EPYC 9V74;
+  noisy timings, shorter runs showed inconsistent gains).
+  Exact decimal strings and nulls are unchanged.
 - Native structured fetches format flat, unaliased UUID elements directly for
   nonempty LIST and fixed ARRAY values. For 4,099 stored shipment rows with
   nullable 32-element UUID lists, logical-type lookups fell from 129,277 to

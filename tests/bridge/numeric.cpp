@@ -66,7 +66,7 @@ static void test_flat_strings() {
     for (auto &type : types) duckdb_destroy_logical_type(&type);
 }
 
-static void test_flat_uuids() {
+static void test_flat_formatted_integers() {
     const auto value = duckdb::Value::UUID("80000000-0000-0000-0000-000000000001");
 #if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
     duckdb::Vector constant(value, duckdb::count_t(4));
@@ -74,34 +74,40 @@ static void test_flat_uuids() {
     duckdb::Vector constant(value);
 #endif
     const void *data = nullptr;
-    REQUIRE(!pdd_bridge_value_flat_uuid_data(reinterpret_cast<duckdb_vector>(&constant), &data) && !data);
+    REQUIRE(pdd_bridge_value_flat_formatted_integer_data(reinterpret_cast<duckdb_vector>(&constant), &data)
+            == DUCKDB_TYPE_INVALID && !data);
 
-    duckdb_logical_type types[] = {duckdb_create_logical_type(DUCKDB_TYPE_UUID),
-                                 duckdb_create_logical_type(DUCKDB_TYPE_HUGEINT),
-                                 duckdb_create_logical_type(DUCKDB_TYPE_UUID)};
-    duckdb_logical_type_set_alias(types[2], "uuid_alias");
-    auto chunk = duckdb_create_data_chunk(types, 3);
-    REQUIRE(chunk != nullptr);
-    duckdb_data_chunk_set_size(chunk, 3);
-    auto vector = duckdb_data_chunk_get_vector(chunk, 0);
-    REQUIRE(pdd_bridge_value_flat_uuid_data(vector, &data) && data == duckdb_vector_get_data(vector));
-    REQUIRE(!pdd_bridge_value_flat_uuid_data(duckdb_data_chunk_get_vector(chunk, 1), &data) && !data);
-    REQUIRE(!pdd_bridge_value_flat_uuid_data(duckdb_data_chunk_get_vector(chunk, 2), &data) && !data);
-
-    auto &native = *reinterpret_cast<duckdb::Vector *>(vector);
-    duckdb::SelectionVector selection(2);
-    selection.set_index(0, 2);
-    selection.set_index(1, 0);
-    native.Slice(selection, 2);
-    REQUIRE(native.GetVectorType() == duckdb::VectorType::DICTIONARY_VECTOR);
-    REQUIRE(!pdd_bridge_value_flat_uuid_data(vector, &data) && !data);
-    duckdb_destroy_data_chunk(&chunk);
-    for (auto &type : types) duckdb_destroy_logical_type(&type);
+    const duckdb_type ids[] = {DUCKDB_TYPE_UUID, DUCKDB_TYPE_UBIGINT, DUCKDB_TYPE_HUGEINT, DUCKDB_TYPE_UHUGEINT};
+    for (auto id : ids) {
+        duckdb_logical_type types[] = {duckdb_create_logical_type(id),
+                                      duckdb_create_logical_type(id),
+                                      duckdb_create_logical_type(DUCKDB_TYPE_INTEGER)};
+        duckdb_logical_type_set_alias(types[1], "formatted_integer_alias");
+        auto chunk = duckdb_create_data_chunk(types, 3);
+        REQUIRE(chunk != nullptr);
+        duckdb_data_chunk_set_size(chunk, 3);
+        auto vector = duckdb_data_chunk_get_vector(chunk, 0);
+        REQUIRE(pdd_bridge_value_flat_formatted_integer_data(vector, &data) == id
+                && data == duckdb_vector_get_data(vector));
+        REQUIRE(pdd_bridge_value_flat_formatted_integer_data(duckdb_data_chunk_get_vector(chunk, 1), &data)
+                == DUCKDB_TYPE_INVALID && !data);
+        REQUIRE(pdd_bridge_value_flat_formatted_integer_data(duckdb_data_chunk_get_vector(chunk, 2), &data)
+                == DUCKDB_TYPE_INVALID && !data);
+        auto &native = *reinterpret_cast<duckdb::Vector *>(vector);
+        duckdb::SelectionVector selection(2);
+        selection.set_index(0, 2);
+        selection.set_index(1, 0);
+        native.Slice(selection, 2);
+        REQUIRE(native.GetVectorType() == duckdb::VectorType::DICTIONARY_VECTOR);
+        REQUIRE(pdd_bridge_value_flat_formatted_integer_data(vector, &data) == DUCKDB_TYPE_INVALID && !data);
+        duckdb_destroy_data_chunk(&chunk);
+        for (auto &type : types) duckdb_destroy_logical_type(&type);
+    }
 }
 
 int main() {
     test_flat_strings();
-    test_flat_uuids();
+    test_flat_formatted_integers();
     const auto value = duckdb::Value::BIGINT(3141592);
 #if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
     duckdb::Vector constant(value, duckdb::count_t(4));

@@ -630,14 +630,21 @@ bool pdd_bridge_value_flat_string_data(duckdb_vector vector, const void **out) {
     return true;
 }
 
-bool pdd_bridge_value_flat_uuid_data(duckdb_vector vector, const void **out) {
+duckdb_type pdd_bridge_value_flat_formatted_integer_data(duckdb_vector vector, const void **out) {
     *out = nullptr;
     const auto &v = *reinterpret_cast<const duckdb::Vector *>(vector);
-    if (v.GetVectorType() != duckdb::VectorType::FLAT_VECTOR) return false;
+    if (v.GetVectorType() != duckdb::VectorType::FLAT_VECTOR) return DUCKDB_TYPE_INVALID;
     const auto &type = v.GetType();
-    if (type.id() != duckdb::LogicalTypeId::UUID || type.HasAlias()) return false;
-    *out = duckdb::FlatVector::GetData<duckdb::hugeint_t>(v);
-    return true;
+    if (type.HasAlias()) return DUCKDB_TYPE_INVALID;
+    using duckdb::FlatVector;
+    using duckdb::LogicalTypeId;
+    switch (type.id()) {
+        case LogicalTypeId::UUID:     *out = FlatVector::GetData<duckdb::hugeint_t>(v); return DUCKDB_TYPE_UUID;
+        case LogicalTypeId::UBIGINT:  *out = FlatVector::GetData<uint64_t>(v); return DUCKDB_TYPE_UBIGINT;
+        case LogicalTypeId::HUGEINT:  *out = FlatVector::GetData<duckdb::hugeint_t>(v); return DUCKDB_TYPE_HUGEINT;
+        case LogicalTypeId::UHUGEINT: *out = FlatVector::GetData<duckdb::uhugeint_t>(v); return DUCKDB_TYPE_UHUGEINT;
+        default: return DUCKDB_TYPE_INVALID;
+    }
 }
 
 pdd_bridge_status pdd_bridge_value_render_pdo(const pdd_bridge_value *value, duckdb_connection connection,
