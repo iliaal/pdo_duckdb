@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Native structured fetches format flat, unaliased UUID elements directly for
+  nonempty LIST and fixed ARRAY values. For 4,099 stored shipment rows with
+  nullable 32-element UUID lists, logical-type lookups fell from 129,277 to
+  8,198; median query-and-fetch CPU time was 81.90 ms before and 37.09 ms
+  after (15 randomized pairs, PHP 8.4.28, DuckDB 2.0.1, one thread, Linux
+  x86-64 AMD EPYC 9V74; noisy timings, median paired reduction 34%).
+  UUID strings and nulls are unchanged.
 - Native structured fetches copy flat, unaliased VARCHAR and BLOB elements
   directly for nonempty LIST and fixed ARRAY values, retaining the generic
   path for JSON and other aliases. Querying and fetching 4,096 shipment
