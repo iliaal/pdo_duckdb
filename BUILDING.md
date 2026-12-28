@@ -175,6 +175,8 @@ an image tag alone does not establish thread safety.
 Run `binary-validate.yml` and `binary-validate-windows.yml` through GitHub Actions
 workflow dispatch to build and exercise candidate archives without publishing.
 Every target checks the actual PHP ABI and loads its extracted archive before
-uploading it as a workflow artifact. The release workflow requires the complete
-set of 50 archive names. A matrix entry describes required coverage; its exact
-workflow run establishes whether that target passed.
+uploading it as a workflow artifact. The release workflow publishes the 40
+Linux and Windows archives as soon as those builds pass, and publishes the 10
+macOS archives separately once the macOS builds pass. A matrix entry describes
+required coverage; its exact workflow run establishes whether that target
+passed.

@@ -9,6 +9,9 @@ on:
       artifact-prefix:
         type: string
         default: release-unix
+      target-os:
+        type: string
+        default: all
 
 permissions: {}
 
@@ -28,13 +31,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Generate the complete Unix target matrix
+      - name: Generate the Unix target matrix
         id: matrix
         shell: bash
+        env:
+          TARGET_OS: ${{ inputs.target-os }}
         run: |
           set -euo pipefail
-          echo "matrix=$(python3 scripts/binary-matrix.py matrix)" >> "$GITHUB_OUTPUT"
-          echo "engines=$(python3 scripts/binary-matrix.py engines)" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(python3 scripts/binary-matrix.py matrix --os "$TARGET_OS")" >> "$GITHUB_OUTPUT"
+          echo "engines=$(python3 scripts/binary-matrix.py engines --os "$TARGET_OS")" >> "$GITHUB_OUTPUT"
       - name: Prepare matching source headers once for all PHP ABIs
         uses: ./.github/actions/duckdb-bridge
         with:

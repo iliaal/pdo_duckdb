@@ -53,6 +53,8 @@ jobs:
         run: php config-tests/configure_options.php
       - name: Exact-source cache integrity regressions
         run: python3 scripts/test-duckdb-bridge-source.py
+      - name: Binary matrix split regressions
+        run: python3 scripts/test-binary-matrix.py
 
   bridge-sources:
     name: Prepare DuckDB ${{ matrix.duckdb }} source headers

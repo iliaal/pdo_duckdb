@@ -11,11 +11,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  unix:
-    name: Build Linux and macOS archives
+  linux:
+    name: Build Linux archives
     permissions:
       contents: read
     uses: ./.github/workflows/release-linux.yml
+    with:
+      target-os: linux
+      artifact-prefix: release-linux
 
   windows:
     name: Build Windows archives
@@ -23,9 +26,18 @@ jobs:
       contents: read
     uses: ./.github/workflows/release-windows.yml
 
+  macos:
+    name: Build macOS archives
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-linux.yml
+    with:
+      target-os: darwin
+      artifact-prefix: release-macos
+
   publish:
-    name: Publish complete archive set
-    needs: [unix, windows]
+    name: Publish Linux and Windows archives
+    needs: [linux, windows]
     runs-on: ubuntu-24.04
     permissions:
       actions: read # Downloads artifacts from this workflow run.
@@ -38,7 +50,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Download and publish the complete validated archive set
+      - name: Download and publish validated Linux and Windows archives
         shell: bash
         run: |
           set -euo pipefail
@@ -47,13 +59,51 @@ jobs:
             exit 1
           fi
 
-          gh run download "$GITHUB_RUN_ID" --pattern 'release-*' --dir release-assets
-          python3 scripts/binary-matrix.py verify-archives --directory release-assets --version "$RELEASE_TAG"
+          mkdir -p release-assets/linux release-assets/windows
+          gh run download "$GITHUB_RUN_ID" --pattern 'release-linux-*' --dir release-assets/linux
+          gh run download "$GITHUB_RUN_ID" --pattern 'release-windows-*' --dir release-assets/windows
+          python3 scripts/binary-matrix.py verify-archives --directory release-assets --version "$RELEASE_TAG" --set linux-windows
           readarray -d '' archives < <(
             find release-assets -type f -name '*.zip' -print0
           )
-          if [ "${#archives[@]}" -ne 50 ]; then
-            printf 'expected 50 validated release archives, found %d\n' "${#archives[@]}"
+          if [ "${#archives[@]}" -ne 40 ]; then
+            printf 'expected 40 validated release archives, found %d\n' "${#archives[@]}"
+            exit 1
+          fi
+          gh release upload "$RELEASE_TAG" "${archives[@]}" --clobber
+
+  publish-macos:
+    name: Publish macOS archives
+    needs: macos
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read # Downloads artifacts from this workflow run.
+      contents: write # Uploads the validated macOS archives to the release.
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download and publish validated macOS archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then
+            printf 'unsupported release tag for an archive name\n'
+            exit 1
+          fi
+
+          mkdir -p release-assets/macos
+          gh run download "$GITHUB_RUN_ID" --pattern 'release-macos-*' --dir release-assets/macos
+          python3 scripts/binary-matrix.py verify-archives --directory release-assets --version "$RELEASE_TAG" --set darwin
+          readarray -d '' archives < <(
+            find release-assets -type f -name '*.zip' -print0
+          )
+          if [ "${#archives[@]}" -ne 10 ]; then
+            printf 'expected 10 validated macOS release archives, found %d\n' "${#archives[@]}"
             exit 1
           fi
           gh release upload "$RELEASE_TAG" "${archives[@]}" --clobber

@@ -35,9 +35,11 @@ PLATFORMS = (
 )
 
 
-def targets():
+def targets(os_filter="all"):
     result = []
     for os_name, arch, libc, runner, asset_suffix, flavors in PLATFORMS:
+        if os_filter != "all" and os_name != os_filter:
+            continue
         for php in (*PHP_IMAGES, "8.6"):
             for ts in flavors:
                 source_build = php == "8.6" or os_name == "darwin"
@@ -73,13 +75,30 @@ def package_name(target, version):
             f"{target['os']}-{target['libc']}{suffix}.zip")
 
 
-def verify_archives(directory, version):
+def windows_archives(version):
+    return {
+        f"php_pdo_duckdb-{version}-{php}-{ts}-vs{vs}-x86_64.zip"
+        for php, vs in (("8.2", "16"), ("8.3", "16"), ("8.4", "17"), ("8.5", "17"), ("8.6", "18"))
+        for ts in ("nts", "ts")
+    }
+
+
+def expected_archives(version, asset_set="all"):
+    if asset_set == "all":
+        return {package_name(target, version) for target in targets()} | windows_archives(version)
+    if asset_set == "linux-windows":
+        return {package_name(target, version) for target in targets("linux")} | windows_archives(version)
+    if asset_set in ("linux", "darwin"):
+        return {package_name(target, version) for target in targets(asset_set)}
+    if asset_set == "windows":
+        return windows_archives(version)
+    raise ValueError(f"unsupported asset set: {asset_set}")
+
+
+def verify_archives(directory, version, asset_set="all"):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", version):
         raise ValueError("unsupported package version")
-    expected = {package_name(target, version) for target in targets()}
-    for php, vs in (("8.2", "16"), ("8.3", "16"), ("8.4", "17"), ("8.5", "17"), ("8.6", "18")):
-        for ts in ("nts", "ts"):
-            expected.add(f"php_pdo_duckdb-{version}-{php}-{ts}-vs{vs}-x86_64.zip")
+    expected = expected_archives(version, asset_set)
     paths = list(directory.rglob("*.zip"))
     actual = {path.name for path in paths}
     if len(paths) != len(actual):
@@ -92,21 +111,24 @@ def verify_archives(directory, version):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("matrix")
-    commands.add_parser("engines")
+    matrix_cmd = commands.add_parser("matrix")
+    matrix_cmd.add_argument("--os", choices=("all", "linux", "darwin"), default="all")
+    engines_cmd = commands.add_parser("engines")
+    engines_cmd.add_argument("--os", choices=("all", "linux", "darwin"), default="all")
     verify = commands.add_parser("verify-archives")
     verify.add_argument("--directory", required=True, type=Path)
     verify.add_argument("--version", required=True)
+    verify.add_argument("--set", choices=("all", "linux-windows", "linux", "windows", "darwin"), default="all")
     arguments = parser.parse_args()
     if arguments.command == "verify-archives":
         try:
-            verify_archives(arguments.directory, arguments.version)
+            verify_archives(arguments.directory, arguments.version, arguments.set)
         except ValueError as error:
             parser.exit(1, f"{error}\n")
     elif arguments.command == "engines":
-        print(json.dumps({"asset": sorted({target["asset"] for target in targets()})}, separators=(",", ":")))
+        print(json.dumps({"asset": sorted({target["asset"] for target in targets(arguments.os)})}, separators=(",", ":")))
     else:
-        print(json.dumps({"include": targets()}, separators=(",", ":")))
+        print(json.dumps({"include": targets(arguments.os)}, separators=(",", ":")))
 
 
 if __name__ == "__main__":
