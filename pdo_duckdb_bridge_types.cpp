@@ -647,6 +647,24 @@ duckdb_type pdd_bridge_value_flat_formatted_integer_data(duckdb_vector vector, c
     }
 }
 
+bool pdd_bridge_value_flat_decimal_data(duckdb_vector vector, const void **out) {
+    *out = nullptr;
+    const auto &v = *reinterpret_cast<const duckdb::Vector *>(vector);
+    if (v.GetVectorType() != duckdb::VectorType::FLAT_VECTOR) return false;
+    const auto &type = v.GetType();
+    if (type.id() != duckdb::LogicalTypeId::DECIMAL || type.HasAlias()) return false;
+    const auto width = duckdb::DecimalType::GetWidth(type);
+    if (width < 1 || width > 38 || duckdb::DecimalType::GetScale(type) > width) return false;
+    using duckdb::FlatVector;
+    switch (type.InternalType()) {
+        case duckdb::PhysicalType::INT16:  *out = FlatVector::GetData<int16_t>(v); return true;
+        case duckdb::PhysicalType::INT32:  *out = FlatVector::GetData<int32_t>(v); return true;
+        case duckdb::PhysicalType::INT64:  *out = FlatVector::GetData<int64_t>(v); return true;
+        case duckdb::PhysicalType::INT128: *out = FlatVector::GetData<duckdb::hugeint_t>(v); return true;
+        default: return false;
+    }
+}
+
 pdd_bridge_status pdd_bridge_value_render_pdo(const pdd_bridge_value *value, duckdb_connection connection,
                                               pdd_bridge_bytes *out, bool *is_null, pdd_bridge_error *error) {
     if (out) { *out = {}; }
