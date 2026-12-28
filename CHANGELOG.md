@@ -65,6 +65,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arrays and nullable 16-element sensor-code lists took 89.75 ms instead
   of 117.72 ms, with identical native values and nulls. On 32-bit PHP,
   wider integer elements retain the exact decimal-string fallback.
+- SQL preparation reuses the captured statement for probe and native renders
+  when no parameter substitution is required; deferred expansion does the
+  same only when it has no placeholders to substitute. Preparing a 253,975-byte
+  statement containing a synthetic shipment JSON payload used 1,128 instead of
+  517,184 bytes of incremental peak PHP memory (PHP 8.4.28, DuckDB 1.5.3 and
+  2.0.1, Linux x86-64 AMD EPYC 9V74). Output and parameter binding are unchanged.
 
 ## [0.10.1] - 2026-12-23
 
