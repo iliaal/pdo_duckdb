@@ -13,11 +13,11 @@ if (!pdo_duckdb_v2_headers()) die('skip needs a build against the DuckDB 2.0 hea
 // DuckDB 1.5 cannot build a zero-field STRUCT ({} is a parser error there).
 $db = PHP_VERSION_ID >= 80400 ? PDO::connect('duckdb::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]) : new PDO('duckdb::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 $db->exec('CREATE TABLE e AS SELECT * FROM (VALUES (1, {}), (2, NULL)) t(id, s)');
-// r has a BLOB sibling, which takes DuckDB's value renderer instead of the
+// r has a BIGNUM sibling, which takes DuckDB's value renderer instead of the
 // driver's direct nested renderer.
-$st = $db->query("SELECT s, [s, s] AS l, MAP {'k': s} AS m, {'inner': s} AS n, {'e': s, 'b': 'x'::BLOB} AS r,
+$st = $db->query("SELECT s, [s, s] AS l, MAP {'k': s} AS m, {'inner': s} AS n, {'e': s, 'b': 1::BIGNUM} AS r,
     CAST(s AS VARCHAR) AS ws, CAST([s, s] AS VARCHAR) AS wl, CAST(MAP {'k': s} AS VARCHAR) AS wm,
-    CAST({'inner': s} AS VARCHAR) AS wn, CAST({'e': s, 'b': 'x'::BLOB} AS VARCHAR) AS wr FROM e ORDER BY id");
+    CAST({'inner': s} AS VARCHAR) AS wn, CAST({'e': s, 'b': 1::BIGNUM} AS VARCHAR) AS wr FROM e ORDER BY id");
 foreach (['s', 'l', 'm', 'n', 'r'] as $i => $name) {
     $m = $st->getColumnMeta($i);
     echo "$name: {$m['native_type']} pdo_type={$m['pdo_type']}\n";
@@ -44,8 +44,8 @@ l: LIST pdo_type=2
 m: MAP pdo_type=2
 n: STRUCT pdo_type=2
 r: STRUCT pdo_type=2
-["{}","[{}, {}]","{k={}}","{'inner': {}}","{'e': {}, 'b': x}"] matches engine
-[null,"[NULL, NULL]","{k=NULL}","{'inner': NULL}","{'e': NULL, 'b': x}"] matches engine
+["{}","[{}, {}]","{k={}}","{'inner': {}}","{'e': {}, 'b': 1}"] matches engine
+[null,"[NULL, NULL]","{k=NULL}","{'inner': NULL}","{'e': NULL, 'b': 1}"] matches engine
 ValueError: Pdo\Duckdb\Appender::appendRow(): argument #2 expects exactly 0 struct field(s), got 1
 array(1) {
   [0]=>

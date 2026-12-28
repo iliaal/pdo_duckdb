@@ -1,16 +1,16 @@
 <?php
-/* Fetches SELECT $expr in a child process and returns how many of the symbols
+/* Fetches SELECT $expr, after running $setup, in a child process and returns how many of the symbols
  * matching $symbols pdo_duckdb.so called during the fetch. glibc binds a
  * symbol at its first call and LD_DEBUG=bindings logs that. Always 0 where the
  * loader doesn't log it: other systems, static DuckDB builds and -z now. */
-function pdo_duckdb_symbols_called(string $symbols, string $expr, bool $native): int
+function pdo_duckdb_symbols_called(string $symbols, string $expr, bool $native, string $setup = ''): int
 {
-    $code = '$s = (new PDO("duckdb::memory:", null, null, [PDO::DUCKDB_ATTR_NATIVE_STRUCTURES => (bool) $argv[2]]))'
-        . '->query("SELECT " . $argv[1]);'
+    $code = '$db = new PDO("duckdb::memory:", null, null, [PDO::DUCKDB_ATTR_NATIVE_STRUCTURES => (bool) $argv[2]]);'
+        . ' if ($argv[3] !== "") $db->exec($argv[3]); $s = $db->query("SELECT " . $argv[1]);'
         . ' fwrite(STDERR, "\nfetch start\n"); $s->fetchColumn(); fwrite(STDERR, "\nfetch end\n");';
     $process = proc_open(
         escapeshellarg(PHP_BINARY) . ' ' . getenv('TEST_PHP_EXTRA_ARGS') . ' -r ' . escapeshellarg($code)
-            . ' ' . escapeshellarg($expr) . ' ' . (int) $native,
+            . ' ' . escapeshellarg($expr) . ' ' . (int) $native . ' ' . escapeshellarg($setup),
         [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
         $pipes,
         null,
