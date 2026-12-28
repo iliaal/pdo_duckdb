@@ -500,6 +500,11 @@ static zend_string *pdo_duckdb_sql_render(const pdo_duckdb_sql_plan *plan,
 	size_t copied = 0;
 	size_t pdo_index = 0, native_index = 0;
 	size_t native_count = values ? plan->native_occurrence_count : 0;
+	/* No substitution: the caller releases this reference just like a newly
+	 * rendered string. Keep native placeholders intact until expansion. */
+	if (plan->occurrence_count == 0 && native_count == 0) {
+		return zend_string_copy(plan->sql);
+	}
 	while (pdo_index < plan->occurrence_count || native_index < native_count) {
 		bool native = native_index < native_count && (pdo_index == plan->occurrence_count ||
 			plan->native_placeholders[native_index].offset < plan->placeholders[pdo_index].offset);

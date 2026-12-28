@@ -638,6 +638,27 @@ static zend_result pdo_duckdb_value_native_impl(pdo_duckdb_value_context *contex
 				}
 				return SUCCESS;
 			}
+			if (pdd_bridge_value_flat_decimal_data(child, &data)) {
+				if (pdo_duckdb_value_depth(context, depth + 1) == FAILURE) return FAILURE;
+				pdo_duckdb_value_frame *leaf = &context->frames[depth + 1];
+				leaf->type = duckdb_vector_get_column_type(child);
+				if (!leaf->type) return pdo_duckdb_value_fail(context, "DuckDB value has no logical type");
+				uint64_t *child_validity = duckdb_vector_get_validity(child);
+				for (idx_t i = 0; i < count; i++) {
+					idx_t index = offset + i;
+					if (child_validity && !duckdb_validity_row_is_valid(child_validity, index)) {
+						ZVAL_NULL(&frame->item);
+					} else {
+						/* The bridge checked the metadata and physical layout. */
+						pdo_duckdb_fast_col_to_string(DUCKDB_TYPE_DECIMAL, leaf->type,
+							(void *)data, index, &frame->item);
+					}
+					pdo_duckdb_value_append(out, &frame->item);
+					if (pdo_duckdb_value_has_oom()) return FAILURE;
+				}
+				pdo_duckdb_value_frame_clear(leaf);
+				return SUCCESS;
+			}
 			if (pdd_bridge_value_flat_string_data(child, &data)) {
 				if (pdo_duckdb_value_depth(context, depth + 1) == FAILURE) return FAILURE;
 				uint64_t *child_validity = duckdb_vector_get_validity(child);

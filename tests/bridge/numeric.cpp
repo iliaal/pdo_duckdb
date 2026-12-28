@@ -105,9 +105,39 @@ static void test_flat_formatted_integers() {
     }
 }
 
+static void test_flat_decimals() {
+    const auto value = duckdb::Value::DECIMAL(int16_t(123), 4, 2);
+#if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
+    duckdb::Vector constant(value, duckdb::count_t(4));
+#else
+    duckdb::Vector constant(value);
+#endif
+    const void *data = &constant;
+    REQUIRE(!pdd_bridge_value_flat_decimal_data(reinterpret_cast<duckdb_vector>(&constant), &data) && !data);
+    for (uint8_t width : {uint8_t(4), uint8_t(9), uint8_t(18), uint8_t(38)}) {
+        auto type = duckdb_create_decimal_type(width, 2);
+        auto chunk = duckdb_create_data_chunk(&type, 1);
+        REQUIRE(chunk != nullptr);
+        duckdb_data_chunk_set_size(chunk, 3);
+        auto vector = duckdb_data_chunk_get_vector(chunk, 0);
+        REQUIRE(pdd_bridge_value_flat_decimal_data(vector, &data)
+                && data == duckdb_vector_get_data(vector));
+        auto &native = *reinterpret_cast<duckdb::Vector *>(vector);
+        duckdb::SelectionVector selection(2);
+        selection.set_index(0, 2);
+        selection.set_index(1, 0);
+        native.Slice(selection, 2);
+        REQUIRE(native.GetVectorType() == duckdb::VectorType::DICTIONARY_VECTOR);
+        REQUIRE(!pdd_bridge_value_flat_decimal_data(vector, &data) && !data);
+        duckdb_destroy_data_chunk(&chunk);
+        duckdb_destroy_logical_type(&type);
+    }
+}
+
 int main() {
     test_flat_strings();
     test_flat_formatted_integers();
+    test_flat_decimals();
     const auto value = duckdb::Value::BIGINT(3141592);
 #if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
     duckdb::Vector constant(value, duckdb::count_t(4));

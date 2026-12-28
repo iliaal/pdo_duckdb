@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-28
+
 ### Fixed
 
 - `appendRow()` rejects malformed JSON strings for `JSON` columns and nested `JSON`
@@ -22,6 +24,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- With native structured fetches, nonempty LIST and fixed ARRAY values of
+  flat, unaliased DECIMAL elements with valid precision and scale retain one
+  logical type per collection and call the scalar decimal formatter directly.
+  Fetching 48,000 rows of 24 nullable `DECIMAL(12,2)` values used median
+  262.75 ms instead of 524.66 ms of CPU (49.9% less, 10 alternating pairs,
+  PHP 8.5.13, DuckDB 2.0.0, one thread, Linux x86-64); 36,000 mixed
+  structured rows fell from 375.02 to 274.63 ms (26.8% less), with identical
+  values and nulls.
 - With native structured fetches, nonempty LIST and fixed ARRAY values of
   flat, unaliased UBIGINT, HUGEINT and UHUGEINT elements use the scalar
   decimal-string formatter directly. On 4,099 stored shipment rows with
@@ -57,6 +67,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With `PDO::DUCKDB_ATTR_NATIVE_STRUCTURES`, 20,000 `INTEGER`/`DATE`/`DECIMAL` structs
   took 23.7 ms instead of 68.8 ms, and three-date lists 14.1 ms instead of 52.5 ms (`fetch()`,
   median of 45 runs, one thread, PHP 8.3.6, DuckDB 2.0.1, x86-64 Intel Xeon 2.30GHz).
+- Fetching 20,000 structs of a `BIGINT` and an `ENUM` took 3.2 ms instead of 48.8 ms, and one-element `BLOB`
+  lists 5.3 ms instead of 42.2 ms; nested `INTERVAL`, `TIMETZ` and `TIME_NS` gain too (`fetch()`, median
+  of 9 runs, one thread, PHP 8.3.6, DuckDB 2.0.1, x86-64 Intel Xeon 2.30GHz).
 - Fetching 65,536 finite `TIMESTAMP_NS` values took 7.6 ms instead of 45.3 ms, and
   structs holding a `TIMESTAMPTZ` 15.6 ms instead of 194.8 ms (`fetch()`, median of
   9 runs, one thread, PHP 8.3.6, DuckDB 2.0.1, x86-64 Intel Xeon 2.30GHz).
@@ -68,6 +81,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arrays and nullable 16-element sensor-code lists took 89.75 ms instead
   of 117.72 ms, with identical native values and nulls. On 32-bit PHP,
   wider integer elements retain the exact decimal-string fallback.
+- SQL preparation reuses the captured statement for probe and native renders
+  when no parameter substitution is required; deferred expansion does the
+  same only when it has no placeholders to substitute. Preparing a 253,975-byte
+  statement containing a synthetic shipment JSON payload used 1,128 instead of
+  517,184 bytes of incremental peak PHP memory (PHP 8.4.28, DuckDB 1.5.3 and
+  2.0.1, Linux x86-64 AMD EPYC 9V74). Output and parameter binding are unchanged.
 
 ## [0.10.1] - 2026-12-23
 
@@ -856,7 +875,8 @@ Initial release. A PDO driver for DuckDB.
   table/schema names are rejected, rather than silently truncating the statement
   or identifier at the NUL.
 
-[Unreleased]: https://github.com/iliaal/pdo_duckdb/compare/0.10.1...HEAD
+[Unreleased]: https://github.com/iliaal/pdo_duckdb/compare/0.10.2...HEAD
+[0.10.2]: https://github.com/iliaal/pdo_duckdb/releases/tag/0.10.2
 [0.10.1]: https://github.com/iliaal/pdo_duckdb/releases/tag/0.10.1
 [0.10.0]: https://github.com/iliaal/pdo_duckdb/releases/tag/0.10.0
 [0.9.0]: https://github.com/iliaal/pdo_duckdb/releases/tag/0.9.0
