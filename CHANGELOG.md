@@ -23,6 +23,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Performance
 
 - With native structured fetches, nonempty LIST and fixed ARRAY values of
+  flat, unaliased DECIMAL elements with valid precision and scale retain one
+  logical type per collection and call the scalar decimal formatter directly.
+  Fetching 48,000 rows of 24 nullable `DECIMAL(12,2)` values used median
+  262.75 ms instead of 524.66 ms of CPU (49.9% less, 10 alternating pairs,
+  PHP 8.5.13, DuckDB 2.0.0, one thread, Linux x86-64); 36,000 mixed
+  structured rows fell from 375.02 to 274.63 ms (26.8% less), with identical
+  values and nulls.
+- With native structured fetches, nonempty LIST and fixed ARRAY values of
   flat, unaliased UBIGINT, HUGEINT and UHUGEINT elements use the scalar
   decimal-string formatter directly. On 4,099 stored shipment rows with
   nullable 32-element UBIGINT ID lists, logical-type lookups fell from
