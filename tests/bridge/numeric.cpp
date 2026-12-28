@@ -2,6 +2,11 @@
 #include "pdo_duckdb_bridge_internal.hpp"
 #include "duckdb/common/types/vector.hpp"
 #include "duckdb/common/types/bit.hpp"
+#if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
+#include "duckdb/common/logical_type_info.hpp"
+#else
+#include "duckdb/common/extra_type_info.hpp"
+#endif
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -105,9 +110,67 @@ static void test_flat_formatted_integers() {
     }
 }
 
+static void test_flat_decimals() {
+    const auto value = duckdb::Value::DECIMAL(int16_t(123), 4, 2);
+#if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
+    duckdb::Vector constant(value, duckdb::count_t(4));
+#else
+    duckdb::Vector constant(value);
+#endif
+    const void *data = &constant;
+    REQUIRE(!pdd_bridge_value_flat_decimal_data(reinterpret_cast<duckdb_vector>(&constant), &data) && !data);
+    for (uint8_t width : {uint8_t(4), uint8_t(9), uint8_t(18), uint8_t(38)}) {
+        duckdb_logical_type types[] = {duckdb_create_decimal_type(width, 2),
+                                      duckdb_create_decimal_type(width, 2),
+                                      duckdb_create_logical_type(DUCKDB_TYPE_INTEGER)};
+        duckdb_logical_type_set_alias(types[1], "decimal_alias");
+        auto chunk = duckdb_create_data_chunk(types, 3);
+        REQUIRE(chunk != nullptr);
+        duckdb_data_chunk_set_size(chunk, 3);
+        auto vector = duckdb_data_chunk_get_vector(chunk, 0);
+        REQUIRE(pdd_bridge_value_flat_decimal_data(vector, &data)
+                && data == duckdb_vector_get_data(vector));
+        REQUIRE(!pdd_bridge_value_flat_decimal_data(duckdb_data_chunk_get_vector(chunk, 1), &data) && !data);
+        REQUIRE(!pdd_bridge_value_flat_decimal_data(duckdb_data_chunk_get_vector(chunk, 2), &data) && !data);
+        auto &native = *reinterpret_cast<duckdb::Vector *>(vector);
+        // Deliberately corrupt only this test-owned type's metadata. Restore it
+        // before other DuckDB calls so no malformed value enters the engine.
+#if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
+        auto &metadata = const_cast<duckdb::DecimalTypeInfo &>(
+            native.GetType().GetTypeInfo().Cast<duckdb::DecimalTypeInfo>());
+#else
+        auto &metadata = const_cast<duckdb::DecimalTypeInfo &>(
+            native.GetType().AuxInfo()->Cast<duckdb::DecimalTypeInfo>());
+#endif
+        for (uint8_t bad_width : {uint8_t(0), uint8_t(39)}) {
+            metadata.width = bad_width;
+            metadata.scale = 0;
+            const bool accepted = pdd_bridge_value_flat_decimal_data(vector, &data);
+            metadata.width = width;
+            metadata.scale = 2;
+            REQUIRE(!accepted && !data);
+        }
+        metadata.scale = width + 1;
+        const bool accepted = pdd_bridge_value_flat_decimal_data(vector, &data);
+        metadata.scale = 2;
+        REQUIRE(!accepted && !data);
+        REQUIRE(pdd_bridge_value_flat_decimal_data(vector, &data)
+                && data == duckdb_vector_get_data(vector));
+        duckdb::SelectionVector selection(2);
+        selection.set_index(0, 2);
+        selection.set_index(1, 0);
+        native.Slice(selection, 2);
+        REQUIRE(native.GetVectorType() == duckdb::VectorType::DICTIONARY_VECTOR);
+        REQUIRE(!pdd_bridge_value_flat_decimal_data(vector, &data) && !data);
+        duckdb_destroy_data_chunk(&chunk);
+        for (auto &type : types) duckdb_destroy_logical_type(&type);
+    }
+}
+
 int main() {
     test_flat_strings();
     test_flat_formatted_integers();
+    test_flat_decimals();
     const auto value = duckdb::Value::BIGINT(3141592);
 #if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
     duckdb::Vector constant(value, duckdb::count_t(4));
