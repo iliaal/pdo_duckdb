@@ -8,14 +8,14 @@ pdo_duckdb
 if (!function_exists('proc_open')) die('skip proc_open() unavailable');
 if (getenv('TEST_PHP_EXTRA_ARGS') === false) die('skip needs run-tests.php child arguments');
 if (PHP_OS_FAMILY !== 'Linux') die('skip needs the glibc loader');
-require __DIR__ . '/254_appender_nested_float_narrowing.inc';
+require __DIR__ . '/257_appender_nested_float_narrowing.inc';
 if (doubles_built('DOUBLE[]', [1e100]) !== 1) {
     die('skip the loader does not log calls between the driver and DuckDB');
 }
 ?>
 --FILE--
 <?php
-require __DIR__ . '/254_appender_nested_float_narrowing.inc';
+require __DIR__ . '/257_appender_nested_float_narrowing.inc';
 
 // A DOUBLE in a FLOAT slot makes DuckDB cast it, one element at a time.
 $cases = [
