@@ -1209,6 +1209,11 @@ static bool pdo_duckdb_validate_integer_range(zend_long l, duckdb_type tid, uint
 	return false;
 }
 
+/* Smallest magnitude that rounds to FLOAT infinity (2^128 - 2^103), which is
+ * where DuckDB's DOUBLE -> FLOAT cast starts failing. Comparing avoids the
+ * undefined out-of-range double -> float conversion in C. */
+#define PDO_DUCKDB_FLOAT_ROUNDS_TO_INF 0x1.ffffffp+127
+
 /* Constructed integer values bypass DuckDB's cast validation: range-check
  * before narrowing to avoid silent wraparound. */
 static duckdb_value pdo_duckdb_make_leaf(zval *z, duckdb_type tid, uint32_t argpos)
@@ -1218,8 +1223,13 @@ static duckdb_value pdo_duckdb_make_leaf(zval *z, duckdb_type tid, uint32_t argp
 		case IS_TRUE:  return duckdb_create_bool(true);
 		case IS_FALSE: return duckdb_create_bool(false);
 		case IS_DOUBLE:
-			/* Let DuckDB validate narrowing casts instead of turning a finite
-			 * out-of-range double into FLOAT infinity in C. */
+			/* Narrow here as DuckDB's DOUBLE -> FLOAT cast would, since running
+			 * that cast per element is slow. A finite value that would round to
+			 * infinity stays a DOUBLE, so that DuckDB refuses it. */
+			if (tid == DUCKDB_TYPE_FLOAT && (!zend_finite(Z_DVAL_P(z))
+				|| fabs(Z_DVAL_P(z)) < PDO_DUCKDB_FLOAT_ROUNDS_TO_INF)) {
+				return duckdb_create_float((float)Z_DVAL_P(z));
+			}
 			return duckdb_create_double(Z_DVAL_P(z));
 		case IS_STRING:
 			return tid == DUCKDB_TYPE_BLOB
@@ -1744,11 +1754,6 @@ static duckdb_value pdo_duckdb_build_value(pdo_duckdb_db_handle *H, zval *z, con
 	pdo_duckdb_cell_input_free(input);
 	return value;
 }
-
-/* Smallest magnitude that rounds to FLOAT infinity (2^128 - 2^103), which is
- * where DuckDB's DOUBLE -> FLOAT cast starts failing. Comparing avoids the
- * undefined out-of-range double -> float conversion in C. */
-#define PDO_DUCKDB_FLOAT_ROUNDS_TO_INF 0x1.ffffffp+127
 
 static bool pdo_duckdb_appender_probe_row_value(pdo_duckdb_appender *a, uint32_t i, zval *v,
 	duckdb_value *instant)
