@@ -1044,23 +1044,33 @@ static zend_string *pdo_duckdb_uhugeint_to_string(duckdb_uhugeint h)
 	return zend_string_init(digits, len, 0);
 }
 
-static zend_string *pdo_duckdb_hugeint_to_string(duckdb_hugeint h)
+/* Convert a signed two-limb value to magnitude digits without negating
+ * a signed minimum or losing the carry when the lower limb is zero. */
+static zend_always_inline size_t pdo_duckdb_format_hugeint_magnitude(duckdb_hugeint h, char *digits)
 {
-	char digits[40], out[41];
 	uint64_t upper = (uint64_t)h.upper;
 	uint64_t lower = h.lower;
-	size_t len;
 
 	if (h.upper < 0) {
 		lower = ~lower + 1;
 		upper = ~upper + (lower == 0 ? 1 : 0);
-		len = pdo_duckdb_format_u128(upper, lower, digits);
+	}
+
+	return upper == 0 ? pdo_duckdb_format_u64(lower, digits)
+		: pdo_duckdb_format_u128(upper, lower, digits);
+}
+
+static zend_string *pdo_duckdb_hugeint_to_string(duckdb_hugeint h)
+{
+	char digits[40], out[41];
+	size_t len = pdo_duckdb_format_hugeint_magnitude(h, digits);
+
+	if (h.upper < 0) {
 		out[0] = '-';
 		memcpy(out + 1, digits, len);
 		return zend_string_init(out, len + 1, 0);
 	}
 
-	len = pdo_duckdb_format_u128(upper, lower, digits);
 	return zend_string_init(digits, len, 0);
 }
 
@@ -1292,19 +1302,11 @@ static zend_string *pdo_duckdb_decimal_digits_to_string(const char *digits, size
 static size_t pdo_duckdb_write_wide_decimal(char *out, duckdb_decimal d)
 {
 	char digits[40];
-	uint64_t upper = (uint64_t)d.value.upper;
-	uint64_t lower = d.value.lower;
-	bool neg = d.value.upper < 0;
 	size_t len;
 
 	ZEND_ASSERT(pdo_duckdb_decimal_meta_ok(d.width, d.scale));
-	if (neg) {
-		lower = ~lower + 1;
-		upper = ~upper + (lower == 0 ? 1 : 0);
-	}
-
-	len = pdo_duckdb_format_u128(upper, lower, digits);
-	return pdo_duckdb_write_decimal_digits(out, digits, len, neg, d.width, d.scale);
+	len = pdo_duckdb_format_hugeint_magnitude(d.value, digits);
+	return pdo_duckdb_write_decimal_digits(out, digits, len, d.value.upper < 0, d.width, d.scale);
 }
 
 static zend_string *pdo_duckdb_decimal_to_string(duckdb_decimal d)
@@ -1473,27 +1475,11 @@ static bool pdo_duckdb_cached_decimal_to_zval(const pdo_duckdb_col_aux *aux, voi
 			return true;
 		case DUCKDB_TYPE_HUGEINT: {
 			duckdb_hugeint h = ((duckdb_hugeint *)data)[row];
-			uint64_t upper = (uint64_t)h.upper;
-			uint64_t lower = h.lower;
-			bool neg = h.upper < 0;
+			char digits[40];
+			size_t len = pdo_duckdb_format_hugeint_magnitude(h, digits);
 
-			if (neg) {
-				lower = ~lower + 1;
-				upper = ~upper + (lower == 0 ? 1 : 0);
-			}
-			if (upper == 0) {
-				char digits[20];
-				size_t len = pdo_duckdb_format_u64(lower, digits);
-
-				ZVAL_STR(result, pdo_duckdb_decimal_digits_to_string(
-					digits, len, neg, aux->dec_width, aux->dec_scale));
-			} else {
-				char digits[40];
-				size_t len = pdo_duckdb_format_u128(upper, lower, digits);
-
-				ZVAL_STR(result, pdo_duckdb_decimal_digits_to_string(
-					digits, len, neg, aux->dec_width, aux->dec_scale));
-			}
+			ZVAL_STR(result, pdo_duckdb_decimal_digits_to_string(
+				digits, len, h.upper < 0, aux->dec_width, aux->dec_scale));
 			return true;
 		}
 		default:
