@@ -26,6 +26,7 @@
 #include "duckdb/main/appender.hpp"
 #include "duckdb/main/capi/capi_internal.hpp"
 #include <memory>
+#include <type_traits>
 
 #if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
 #include "duckdb/catalog/catalog.hpp"
@@ -179,6 +180,53 @@ private:
 };
 #endif
 
+template <class T>
+duckdb::vector<duckdb::Value> number_values(const duckdb::LogicalType &type, const pdd_bridge_number *numbers,
+                                            const bool *nulls, idx_t count) {
+    duckdb::vector<duckdb::Value> values;
+    values.reserve(count);
+    for (idx_t index = 0; index < count; ++index) {
+        if (nulls[index]) {
+            values.emplace_back(type);
+        } else if (std::is_floating_point<T>::value) {
+            values.push_back(duckdb::Value::CreateValue<T>(static_cast<T>(numbers[index].floating)));
+        } else {
+            values.push_back(duckdb::Value::CreateValue<T>(static_cast<T>(numbers[index].integer)));
+        }
+    }
+    return values;
+}
+
+duckdb::vector<duckdb::Value> number_values(const duckdb::LogicalType &type, const pdd_bridge_number *numbers,
+                                            const bool *nulls, idx_t count) {
+    switch (type.id()) {
+    case duckdb::LogicalTypeId::BOOLEAN:
+        return number_values<bool>(type, numbers, nulls, count);
+    case duckdb::LogicalTypeId::TINYINT:
+        return number_values<int8_t>(type, numbers, nulls, count);
+    case duckdb::LogicalTypeId::SMALLINT:
+        return number_values<int16_t>(type, numbers, nulls, count);
+    case duckdb::LogicalTypeId::INTEGER:
+        return number_values<int32_t>(type, numbers, nulls, count);
+    case duckdb::LogicalTypeId::BIGINT:
+        return number_values<int64_t>(type, numbers, nulls, count);
+    case duckdb::LogicalTypeId::UTINYINT:
+        return number_values<uint8_t>(type, numbers, nulls, count);
+    case duckdb::LogicalTypeId::USMALLINT:
+        return number_values<uint16_t>(type, numbers, nulls, count);
+    case duckdb::LogicalTypeId::UINTEGER:
+        return number_values<uint32_t>(type, numbers, nulls, count);
+    case duckdb::LogicalTypeId::UBIGINT:
+        return number_values<uint64_t>(type, numbers, nulls, count);
+    case duckdb::LogicalTypeId::FLOAT:
+        return number_values<float>(type, numbers, nulls, count);
+    case duckdb::LogicalTypeId::DOUBLE:
+        return number_values<double>(type, numbers, nulls, count);
+    default:
+        throw std::invalid_argument("Unsupported Appender number type");
+    }
+}
+
 }
 
 extern "C" pdd_bridge_status pdd_bridge_appender_create(duckdb_connection connection,
@@ -233,6 +281,24 @@ extern "C" pdd_bridge_status pdd_bridge_appender_cast(duckdb_value input, duckdb
         } catch (const std::exception &exception) {
             throw std::runtime_error(duckdb::ErrorData(exception).RawMessage());
         }
+    });
+}
+
+extern "C" pdd_bridge_status pdd_bridge_appender_numbers(duckdb_logical_type element, bool fixed,
+    const pdd_bridge_number *numbers, const bool *nulls, idx_t count, duckdb_value *out, pdd_bridge_error *error) {
+    if (out) {
+        *out = nullptr;
+    }
+    return pdd_bridge::guard(error, [&]() {
+        pdd_bridge::require(element != nullptr && numbers != nullptr && nulls != nullptr && out != nullptr,
+                            "Missing Appender numbers argument");
+        /* The limit duckdb_create_array_value() has. */
+        pdd_bridge::require(!fixed || count < duckdb::ArrayType::MAX_ARRAY_SIZE, "Too many ARRAY elements");
+        const auto &type = *reinterpret_cast<duckdb::LogicalType *>(element);
+        auto values = number_values(type, numbers, nulls, count);
+        auto value = std::make_unique<duckdb::Value>(fixed ? duckdb::Value::ARRAY(type, std::move(values))
+                                                           : duckdb::Value::LIST(type, std::move(values)));
+        *out = reinterpret_cast<duckdb_value>(value.release());
     });
 }
 

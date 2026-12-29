@@ -186,6 +186,58 @@ void cast_test() {
     duckdb_destroy_logical_type(&type);
 }
 
+void numbers_test() {
+    const struct {
+        duckdb_type type;
+        pdd_bridge_number low, high;
+        const char *expected;
+    } cases[] = {
+        {DUCKDB_TYPE_BOOLEAN, {0}, {1}, "[false, NULL, true]"},
+        {DUCKDB_TYPE_TINYINT, {INT8_MIN}, {INT8_MAX}, "[-128, NULL, 127]"},
+        {DUCKDB_TYPE_SMALLINT, {INT16_MIN}, {INT16_MAX}, "[-32768, NULL, 32767]"},
+        {DUCKDB_TYPE_INTEGER, {INT32_MIN}, {INT32_MAX}, "[-2147483648, NULL, 2147483647]"},
+        {DUCKDB_TYPE_BIGINT, {INT64_MIN}, {INT64_MAX}, "[-9223372036854775808, NULL, 9223372036854775807]"},
+        {DUCKDB_TYPE_UTINYINT, {0}, {UINT8_MAX}, "[0, NULL, 255]"},
+        {DUCKDB_TYPE_USMALLINT, {0}, {UINT16_MAX}, "[0, NULL, 65535]"},
+        {DUCKDB_TYPE_UINTEGER, {0}, {UINT32_MAX}, "[0, NULL, 4294967295]"},
+        {DUCKDB_TYPE_UBIGINT, {0}, {INT64_MAX}, "[0, NULL, 9223372036854775807]"},
+        {DUCKDB_TYPE_FLOAT, {}, {}, "[-0.5, NULL, 1.5]"},
+        {DUCKDB_TYPE_DOUBLE, {}, {}, "[-0.5, NULL, 1.5]"},
+    };
+    const bool nulls[] = {false, true, false};
+    duckdb_value out = nullptr;
+    pdd_bridge_error error = {};
+    for (const auto &item : cases) {
+        auto type = duckdb_create_logical_type(item.type);
+        pdd_bridge_number numbers[] = {item.low, {}, item.high};
+        if (item.type == DUCKDB_TYPE_FLOAT || item.type == DUCKDB_TYPE_DOUBLE) {
+            numbers[0].floating = -0.5;
+            numbers[2].floating = 1.5;
+        }
+        for (const bool fixed : {false, true}) {
+            require(pdd_bridge_appender_numbers(type, fixed, numbers, nulls, 3, &out, &error) == PDD_BRIDGE_OK && out,
+                    "Number list failed");
+            require(duckdb_get_type_id(duckdb_get_value_type(out)) == (fixed ? DUCKDB_TYPE_ARRAY : DUCKDB_TYPE_LIST),
+                    "Number list has the wrong container type");
+            auto text = duckdb_get_varchar(out);
+            require(std::string(text) == item.expected, "Number list has the wrong elements");
+            duckdb_free(text);
+            duckdb_destroy_value(&out);
+        }
+        duckdb_destroy_logical_type(&type);
+    }
+    auto text_type = duckdb_create_logical_type(DUCKDB_TYPE_VARCHAR);
+    const pdd_bridge_number number = {};
+    require(pdd_bridge_appender_numbers(text_type, false, &number, nulls, 1, &out, &error) == PDD_BRIDGE_ERROR && !out,
+            "VARCHAR elements accepted as numbers");
+    require(error.data && std::string(error.data) == "Unsupported Appender number type", "Wrong number type error");
+    pdd_bridge_error_free(&error);
+    require(pdd_bridge_appender_numbers(text_type, false, nullptr, nulls, 1, &out, &error) == PDD_BRIDGE_ERROR && !out,
+            "Missing numbers accepted");
+    pdd_bridge_error_free(&error);
+    duckdb_destroy_logical_type(&text_type);
+}
+
 void json_test(duckdb_connection connection) {
     pdd_bridge_error error = {};
     const std::string good = "{\"a\": [1, null]}";
@@ -310,6 +362,7 @@ int main() {
             Database database(path);
             common(database.connection);
             cast_test();
+            numbers_test();
             json_test(database.connection);
 #if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
             nested(database.connection);
