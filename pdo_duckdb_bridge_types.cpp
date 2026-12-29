@@ -2,6 +2,7 @@
 #include "pdo_duckdb_bridge_internal.hpp"
 #include "duckdb/main/capi/capi_internal.hpp"
 #include "duckdb/main/client_context.hpp"
+#include "duckdb/common/operator/string_cast.hpp"
 #include "duckdb/common/types/vector.hpp"
 #include "duckdb/function/cast/vector_cast_helpers.hpp"
 #include "duckdb/function/cast/nested_to_varchar_cast.hpp"
@@ -95,6 +96,26 @@ static const duckdb::vector<duckdb::Value> *children(const duckdb::Value &input)
         case duckdb::LogicalTypeId::ARRAY: return &duckdb::ArrayValue::GetChildren(input);
         case duckdb::LogicalTypeId::MAP: return &duckdb::MapValue::GetChildren(input);
         default: return nullptr;
+    }
+}
+
+/* DuckDB's own cast function. It keeps text over 12 bytes in the heap. */
+template <class T>
+static size_t floating_text(T value, char *out) noexcept {
+    try {
+#if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
+        duckdb::StringHeap heap;
+#else
+        duckdb::Vector heap(duckdb::LogicalType::VARCHAR, nullptr);
+#endif
+        const duckdb::string_t text = duckdb::StringCast::Operation<T>(value, heap);
+        if (text.GetSize() > PDD_BRIDGE_FLOAT_TEXT_MAX) {
+            return 0;
+        }
+        std::memcpy(out, text.GetData(), text.GetSize());
+        return text.GetSize();
+    } catch (...) {
+        return 0;
     }
 }
 
@@ -529,6 +550,14 @@ duckdb_type pdd_bridge_value_flat_numeric_data(duckdb_vector vector, bool allow_
         case LogicalTypeId::DOUBLE: *out = FlatVector::GetData<double>(v); return DUCKDB_TYPE_DOUBLE;
         default: return DUCKDB_TYPE_INVALID;
     }
+}
+
+size_t pdd_bridge_float_text(float value, char *out) {
+    return pdd_bridge::floating_text(value, out);
+}
+
+size_t pdd_bridge_double_text(double value, char *out) {
+    return pdd_bridge::floating_text(value, out);
 }
 
 pdd_bridge_status pdd_bridge_value_from_vector(duckdb_vector vector, idx_t row, idx_t row_count,

@@ -1967,30 +1967,6 @@ static void pdo_duckdb_smart_append_escaped_varchar(smart_str *out, const char *
 	pdo_duckdb_smart_appendc(out, '\'');
 }
 
-/* Use DuckDB's scalar renderer to preserve its exact float formatting. */
-static bool pdo_duckdb_nested_float_to_smart_str(duckdb_type tid, void *data, idx_t row, smart_str *out)
-{
-	duckdb_value v = tid == DUCKDB_TYPE_FLOAT
-		? duckdb_create_float(((float *)data)[row])
-		: duckdb_create_double(((double *)data)[row]);
-	char *s = duckdb_get_varchar(v);
-
-	if (!s) {
-		duckdb_destroy_value(&v);
-		return false;
-	}
-	zend_try {
-		pdo_duckdb_smart_appends(out, s);
-	} zend_catch {
-		duckdb_free(s);
-		duckdb_destroy_value(&v);
-		zend_bailout();
-	} zend_end_try();
-	duckdb_free(s);
-	duckdb_destroy_value(&v);
-	return true;
-}
-
 /* IsRegularCharacter() in DuckDB's blob.cpp. Blob::ToString() writes the other
  * bytes as \xHH. */
 static zend_always_inline bool pdo_duckdb_blob_byte_is_regular(unsigned char c)
@@ -2208,8 +2184,18 @@ static bool pdo_duckdb_smart_append_fast_scalar(const pdo_duckdb_nested_render_t
 		case DUCKDB_TYPE_ENUM:
 			return pdo_duckdb_smart_append_enum(type, data, row, out, escape_varchar);
 		case DUCKDB_TYPE_FLOAT:
-		case DUCKDB_TYPE_DOUBLE:
-			return pdo_duckdb_nested_float_to_smart_str(tid, data, row, out);
+		case DUCKDB_TYPE_DOUBLE: {
+			char buf[PDD_BRIDGE_FLOAT_TEXT_MAX];
+			size_t len = tid == DUCKDB_TYPE_FLOAT
+				? pdd_bridge_float_text(((float *)data)[row], buf)
+				: pdd_bridge_double_text(((double *)data)[row], buf);
+
+			if (!len) {
+				return false;
+			}
+			pdo_duckdb_smart_appendl(out, buf, len);
+			return true;
+		}
 		default:
 			return false;
 	}

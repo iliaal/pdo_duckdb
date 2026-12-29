@@ -46,6 +46,13 @@ bool pdd_bridge_value_flat_integer(duckdb_vector vector, idx_t row, int64_t *out
  * validity. Non-flat or other types return INVALID. */
 duckdb_type pdd_bridge_value_flat_numeric_data(duckdb_vector vector, bool allow_wide, const void **out);
 
+/* Write a FLOAT or DOUBLE as DuckDB's cast to VARCHAR does, without a
+ * terminator, and return the length: 0 on an exception or when the text is
+ * longer than PDD_BRIDGE_FLOAT_TEXT_MAX, the size of out. */
+#define PDD_BRIDGE_FLOAT_TEXT_MAX 32
+size_t pdd_bridge_float_text(float value, char *out);
+size_t pdd_bridge_double_text(double value, char *out);
+
 /* row_count is the containing chunk's size, not vector capacity. */
 pdd_bridge_status pdd_bridge_value_from_vector(duckdb_vector vector, idx_t row, idx_t row_count,
                                                pdd_bridge_value **out, pdd_bridge_error *error);
