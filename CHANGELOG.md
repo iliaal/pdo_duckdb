@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- Appending 1,000 `FLOAT[768]` rows of PHP floats took 74.7 ms instead of 189.5 ms (`appendRow()` and
+  `flush()`, median of 7 runs, one thread, PHP 8.3.6, DuckDB 2.0.1, x86-64 Intel Xeon 2.30GHz).
+  Integers and strings in nested `FLOAT` columns, and `DOUBLE` columns, take the same time as before.
+
 ## [0.10.2] - 2026-12-28
 
 ### Fixed
