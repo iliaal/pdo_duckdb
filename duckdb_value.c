@@ -112,8 +112,19 @@ static zend_result pdo_duckdb_value_count(pdo_duckdb_value_context *context, idx
 
 static void pdo_duckdb_value_hash_insert(HashTable *table, const char *name, size_t length, zval *value)
 {
-	/* Allocating the key before insertion keeps the array destroyable after OOM. */
-	zend_string *key = pdo_duckdb_value_string_init(name, length);
+	/* Borrow PHP's known interned keys for common structured-value fields.
+	 * Allocate other keys before insertion to keep arrays destroyable after OOM. */
+	if (pdo_duckdb_value_has_oom()) return;
+	zend_string *key;
+	if (length == sizeof("key") - 1 && memcmp(name, "key", length) == 0) {
+		key = ZSTR_KNOWN(ZEND_STR_KEY);
+	} else if (length == sizeof("value") - 1 && memcmp(name, "value", length) == 0) {
+		key = ZSTR_KNOWN(ZEND_STR_VALUE);
+	} else if (length == sizeof("type") - 1 && memcmp(name, "type", length) == 0) {
+		key = ZSTR_KNOWN(ZEND_STR_TYPE);
+	} else {
+		key = pdo_duckdb_value_string_init(name, length);
+	}
 	if (!key) return;
 	bool inserted = true;
 	zend_try {
