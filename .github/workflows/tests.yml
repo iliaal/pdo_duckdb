@@ -41,7 +41,7 @@ jobs:
       - name: Common-suite harness regression tests
         run: bash config-tests/pdo_common_status.sh
       # setup-php main until a release marks PHP 8.6 stable; return to a tagged release then.
-      - uses: shivammathur/setup-php@5ce7e2e576dd15b63ab967b972e95cf477a3a6a0 # main # zizmor: ignore[stale-action-refs,ref-version-mismatch]
+      - uses: shivammathur/setup-php@03f1790a3e1665de6b6f61cf3d7c08852bad595a # main # zizmor: ignore[stale-action-refs,ref-version-mismatch]
         with:
           php-version: '8.4'
           tools: composer
@@ -79,7 +79,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: shivammathur/setup-php@5ce7e2e576dd15b63ab967b972e95cf477a3a6a0 # main # zizmor: ignore[stale-action-refs,ref-version-mismatch]
+      - uses: shivammathur/setup-php@03f1790a3e1665de6b6f61cf3d7c08852bad595a # main # zizmor: ignore[stale-action-refs,ref-version-mismatch]
         with:
           php-version: '8.4'
           tools: phpize, php-config
@@ -144,7 +144,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@5ce7e2e576dd15b63ab967b972e95cf477a3a6a0 # main # zizmor: ignore[stale-action-refs,ref-version-mismatch]
+        uses: shivammathur/setup-php@03f1790a3e1665de6b6f61cf3d7c08852bad595a # main # zizmor: ignore[stale-action-refs,ref-version-mismatch]
         with:
           php-version: ${{ matrix.php }}
           tools: phpize, php-config
@@ -368,7 +368,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: shivammathur/setup-php@5ce7e2e576dd15b63ab967b972e95cf477a3a6a0 # main # zizmor: ignore[stale-action-refs,ref-version-mismatch]
+      - uses: shivammathur/setup-php@03f1790a3e1665de6b6f61cf3d7c08852bad595a # main # zizmor: ignore[stale-action-refs,ref-version-mismatch]
         timeout-minutes: 20
         env:
           # The released watchdog mistakes partial-line output for inactivity.
@@ -421,7 +421,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@5ce7e2e576dd15b63ab967b972e95cf477a3a6a0 # main # zizmor: ignore[stale-action-refs,ref-version-mismatch]
+        uses: shivammathur/setup-php@03f1790a3e1665de6b6f61cf3d7c08852bad595a # main # zizmor: ignore[stale-action-refs,ref-version-mismatch]
         with:
           php-version: '8.4'
           tools: phpize, php-config
@@ -477,7 +477,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: shivammathur/setup-php@5ce7e2e576dd15b63ab967b972e95cf477a3a6a0 # main # zizmor: ignore[stale-action-refs,ref-version-mismatch]
+      - uses: shivammathur/setup-php@03f1790a3e1665de6b6f61cf3d7c08852bad595a # main # zizmor: ignore[stale-action-refs,ref-version-mismatch]
         with:
           php-version: '8.4'
           coverage: none
@@ -531,7 +531,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@5ce7e2e576dd15b63ab967b972e95cf477a3a6a0 # main # zizmor: ignore[stale-action-refs,ref-version-mismatch]
+        uses: shivammathur/setup-php@03f1790a3e1665de6b6f61cf3d7c08852bad595a # main # zizmor: ignore[stale-action-refs,ref-version-mismatch]
         with:
           php-version: '8.4'
           tools: phpize, php-config
@@ -606,7 +606,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@5ce7e2e576dd15b63ab967b972e95cf477a3a6a0 # main # zizmor: ignore[stale-action-refs,ref-version-mismatch]
+        uses: shivammathur/setup-php@03f1790a3e1665de6b6f61cf3d7c08852bad595a # main # zizmor: ignore[stale-action-refs,ref-version-mismatch]
         with:
           php-version: '8.4'
           tools: phpize, php-config
