@@ -620,7 +620,7 @@ static zend_result pdo_duckdb_value_native_impl(pdo_duckdb_value_context *contex
 				}
 				return SUCCESS;
 			}
-			leaf_type = pdd_bridge_value_flat_formatted_integer_data(child, &data);
+			leaf_type = pdd_bridge_value_flat_formatted_data(child, &data);
 			if (leaf_type != DUCKDB_TYPE_INVALID) {
 				if (pdo_duckdb_value_depth(context, depth + 1) == FAILURE) return FAILURE;
 				uint64_t *child_validity = duckdb_vector_get_validity(child);
@@ -628,10 +628,12 @@ static zend_result pdo_duckdb_value_native_impl(pdo_duckdb_value_context *contex
 					idx_t index = offset + i;
 					if (child_validity && !duckdb_validity_row_is_valid(child_validity, index)) {
 						ZVAL_NULL(&frame->item);
-					} else {
-						/* These types always have a scalar formatter for this layout. */
-						pdo_duckdb_fast_col_to_string(leaf_type, NULL, (void *)data,
-							index, &frame->item);
+					} else if (!pdo_duckdb_fast_col_to_string(leaf_type, NULL, (void *)data,
+							index, &frame->item)) {
+						/* Infinities, BC dates and out-of-range timestamps still use
+						 * the ordinary, exception-safe scalar conversion. */
+						if (pdo_duckdb_value_native_at(context, child, index, child_count,
+								depth + 1, &frame->item) == FAILURE) return FAILURE;
 					}
 					pdo_duckdb_value_append(out, &frame->item);
 					if (pdo_duckdb_value_has_oom()) return FAILURE;

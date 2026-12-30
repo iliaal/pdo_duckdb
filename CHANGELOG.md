@@ -16,6 +16,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   98 ms instead of 422 ms (`fetchColumn()`, median of 9 runs, PHP 8.3.6, DuckDB 2.0.1, x86-64 Intel Xeon
   2.10GHz). Values that also hold a type DuckDB renders itself, such as `BIT`, take the same time.
 
+- Native structured fetches of nonempty `LIST` and fixed `ARRAY` values with flat,
+  unaliased temporal leaves borrow the leaf storage once and reuse the scalar
+  formatter; exceptional dates and timestamps retain ordinary rendering. For
+  4,099 generated shipment rows with 32 nullable readings, `fetchAll(PDO::FETCH_COLUMN)`
+  including query and release took 13.24 ms instead of 18.82 ms for date lists
+  (29.6% less CPU), 21.39 instead of 26.68 ms for timestamp lists (19.8% less),
+  and 12.08 instead of 17.57 ms for time lists (31.3% less; median of seven
+  alternating process pairs, PHP 8.4.28, DuckDB 2.0.1, AMD EPYC 9V74 Linux x86-64).
+  Values are unchanged; scalar, integer-list and short-list controls showed no
+  reliable gain.
+
 ## [0.10.2] - 2026-12-28
 
 ### Fixed
