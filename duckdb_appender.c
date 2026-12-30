@@ -1509,6 +1509,7 @@ static duckdb_value pdo_duckdb_build_variant(zval *z, uint32_t argpos, int depth
 typedef struct {
 	duckdb_value *keys;
 	duckdb_value *values;
+	pdd_bridge_number *numbers;
 	idx_t count;
 } pdo_duckdb_cell_input;
 
@@ -1523,7 +1524,104 @@ static void pdo_duckdb_cell_input_free(pdo_duckdb_cell_input *input)
 	}
 	if (input->keys) efree(input->keys);
 	if (input->values) efree(input->values);
+	if (input->numbers) efree(input->numbers);
 	efree(input);
+}
+
+/* Read one list element as pdo_duckdb_make_leaf() would build it. False when
+ * the element needs a cast or a check that only the general path makes, or,
+ * with an exception set, when the integer is out of range. */
+static bool pdo_duckdb_appender_read_number(const zval *z, duckdb_type tid, uint32_t argpos,
+	pdd_bridge_number *out)
+{
+	switch (Z_TYPE_P(z)) {
+		case IS_DOUBLE:
+			if (tid == DUCKDB_TYPE_DOUBLE) {
+				out->floating = Z_DVAL_P(z);
+				return true;
+			}
+			if (tid == DUCKDB_TYPE_FLOAT && (!zend_finite(Z_DVAL_P(z))
+				|| fabs(Z_DVAL_P(z)) < PDO_DUCKDB_FLOAT_ROUNDS_TO_INF)) {
+				out->floating = (float)Z_DVAL_P(z);
+				return true;
+			}
+			return false;
+		case IS_LONG:
+			if (tid == DUCKDB_TYPE_DOUBLE) {
+				out->floating = (double)Z_LVAL_P(z);
+			} else if (tid == DUCKDB_TYPE_FLOAT) {
+				out->floating = (float)Z_LVAL_P(z);
+			} else if (!pdo_duckdb_validate_integer_range(Z_LVAL_P(z), tid, argpos)) {
+				return false;
+			} else {
+				out->integer = Z_LVAL_P(z);
+			}
+			return true;
+		case IS_TRUE:
+		case IS_FALSE:
+			out->integer = Z_TYPE_P(z) == IS_TRUE;
+			return tid == DUCKDB_TYPE_BOOLEAN;
+		default:
+			return false;
+	}
+}
+
+/* Build a list of numbers without a duckdb_value per element. False when an
+ * element needs the general path, which then starts over. */
+static bool pdo_duckdb_appender_build_numbers(HashTable *ht, const pdo_duckdb_nested_render_type *t,
+	uint32_t argpos, pdo_duckdb_cell_input *input, duckdb_value *out)
+{
+	const idx_t n = zend_hash_num_elements(ht);
+	const duckdb_type tid = t->children[0]->type;
+	pdd_bridge_error error = {0};
+	bool *nulls;
+	idx_t i = 0;
+	zval *elem;
+
+	input->numbers = pdo_duckdb_appender_calloc(n, sizeof(*input->numbers) + sizeof(*nulls));
+	if (!input->numbers || PDO_DUCKDB_HAS_OOM()) {
+		return true;
+	}
+	nulls = (bool *)(input->numbers + n);
+	ZEND_HASH_FOREACH_VAL(ht, elem) {
+		ZVAL_DEREF(elem);
+		if (Z_TYPE_P(elem) == IS_NULL) {
+			nulls[i] = true;
+		} else if (!pdo_duckdb_appender_read_number(elem, tid, argpos, &input->numbers[i])) {
+			efree(input->numbers);
+			input->numbers = NULL;
+			return EG(exception) != NULL;
+		}
+		i++;
+	} ZEND_HASH_FOREACH_END();
+
+	if (pdd_bridge_appender_numbers(t->children[0]->logical_type, t->type == DUCKDB_TYPE_ARRAY,
+			input->numbers, nulls, n, out, &error) != PDD_BRIDGE_OK) {
+		pdd_bridge_error_free(&error);
+		zend_value_error("Pdo\\Duckdb\\Appender::appendRow(): argument #%u could not be built as a nested value", argpos);
+	}
+	return true;
+}
+
+/* The element types pdd_bridge_appender_numbers() takes. */
+static bool pdo_duckdb_appender_is_number(duckdb_type tid)
+{
+	switch (tid) {
+		case DUCKDB_TYPE_BOOLEAN:
+		case DUCKDB_TYPE_TINYINT:
+		case DUCKDB_TYPE_SMALLINT:
+		case DUCKDB_TYPE_INTEGER:
+		case DUCKDB_TYPE_BIGINT:
+		case DUCKDB_TYPE_UTINYINT:
+		case DUCKDB_TYPE_USMALLINT:
+		case DUCKDB_TYPE_UINTEGER:
+		case DUCKDB_TYPE_UBIGINT:
+		case DUCKDB_TYPE_FLOAT:
+		case DUCKDB_TYPE_DOUBLE:
+			return true;
+		default:
+			return false;
+	}
 }
 
 /* depth starts at zero; argpos is the 1-based appendRow() argument number. */
@@ -1594,6 +1692,19 @@ static duckdb_value pdo_duckdb_build_value_impl(pdo_duckdb_db_handle *H, zval *z
 					argpos);
 				return NULL;
 			}
+			if (tid == DUCKDB_TYPE_ARRAY && n != t->array_size) {
+				zend_value_error("Pdo\\Duckdb\\Appender::appendRow(): argument #%u expects %u fixed-array element(s), got %u",
+					argpos, (uint32_t)t->array_size, (uint32_t)n);
+				return NULL;
+			}
+			/* An element one level too deep gets its error from the general path. */
+			if (n && depth < PDO_DUCKDB_APPENDER_MAX_DEPTH && pdo_duckdb_appender_is_number(t->children[0]->type)) {
+				duckdb_value list = NULL;
+
+				if (pdo_duckdb_appender_build_numbers(ht, t, argpos, input, &list)) {
+					return list;
+				}
+			}
 			/* create_list_value rejects a NULL values pointer, even for an empty
 			 * list. */
 			input->count = n;
@@ -1606,22 +1717,11 @@ static duckdb_value pdo_duckdb_build_value_impl(pdo_duckdb_db_handle *H, zval *z
 			if (!vals || PDO_DUCKDB_HAS_OOM()) {
 				return NULL;
 			}
-			if (tid == DUCKDB_TYPE_ARRAY) {
-				idx_t want = t->array_size;
-				if (n != want) {
-					zend_value_error("Pdo\\Duckdb\\Appender::appendRow(): argument #%u expects %u fixed-array element(s), got %u",
-						argpos, (uint32_t)want, (uint32_t)n);
-					ok = false;
-				}
-			}
-
-			if (ok) {
-				ZEND_HASH_FOREACH_VAL(ht, elem) {
-					duckdb_value cv = pdo_duckdb_build_value(H, elem, t->children[0], argpos, depth + 1);
-					if (!cv) { ok = false; break; }
-					vals[built++] = cv;
-				} ZEND_HASH_FOREACH_END();
-			}
+			ZEND_HASH_FOREACH_VAL(ht, elem) {
+				duckdb_value cv = pdo_duckdb_build_value(H, elem, t->children[0], argpos, depth + 1);
+				if (!cv) { ok = false; break; }
+				vals[built++] = cv;
+			} ZEND_HASH_FOREACH_END();
 
 			if (ok) {
 				ret = (tid == DUCKDB_TYPE_LIST)

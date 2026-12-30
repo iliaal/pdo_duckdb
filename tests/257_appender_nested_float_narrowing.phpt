@@ -9,7 +9,7 @@ if (!function_exists('proc_open')) die('skip proc_open() unavailable');
 if (getenv('TEST_PHP_EXTRA_ARGS') === false) die('skip needs run-tests.php child arguments');
 if (PHP_OS_FAMILY !== 'Linux') die('skip needs the glibc loader');
 require __DIR__ . '/257_appender_nested_float_narrowing.inc';
-if (doubles_built('DOUBLE[]', [1e100]) !== 1) {
+if (doubles_built('STRUCT(x DOUBLE)', ['x' => 1e100]) !== 1) {
     die('skip the loader does not log calls between the driver and DuckDB');
 }
 ?>

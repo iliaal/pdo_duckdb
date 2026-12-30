@@ -1,8 +1,8 @@
 <?php
-/* 1 if pdo_duckdb.so called duckdb_create_double() while a child process
- * appended $value to a $type column, else 0: glibc binds a symbol at its first
- * call and LD_DEBUG=bindings logs that. */
-function doubles_built(string $type, array $value): int
+/* Counts the $symbols that pdo_duckdb.so called while a child process appended
+ * $value to a $type column: glibc binds a symbol at its first call and
+ * LD_DEBUG=bindings logs that. */
+function symbols_called(string $symbols, string $type, array $value): int
 {
     $code = '$db = PHP_VERSION_ID >= 80400 ? PDO::connect("duckdb::memory:") : new PDO("duckdb::memory:");'
         . '$db->exec("CREATE TABLE t (c " . $argv[1] . ")"); $app = $db->duckdbAppender("t");'
@@ -21,5 +21,11 @@ function doubles_built(string $type, array $value): int
     if (proc_close($process) !== 0 || !preg_match('/^append start$(.*)^append end$/ms', $log, $append)) {
         throw new RuntimeException("child failed for $type: " . substr($log, -500));
     }
-    return preg_match_all('/binding file \S*pdo_duckdb\.so .* symbol .duckdb_create_double/', $append[1]);
+    return preg_match_all('/binding file \S*pdo_duckdb\.so .* symbol .(?:' . $symbols . ')/', $append[1]);
+}
+
+/* 1 if the append built a DOUBLE value, else 0. */
+function doubles_built(string $type, array $value): int
+{
+    return symbols_called('duckdb_create_double', $type, $value);
 }

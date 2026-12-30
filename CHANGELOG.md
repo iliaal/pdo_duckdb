@@ -11,7 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Appending 1,000 `FLOAT[768]` rows of PHP floats took 74.7 ms instead of 189.5 ms (`appendRow()` and
   `flush()`, median of 7 runs, one thread, PHP 8.3.6, DuckDB 2.0.1, x86-64 Intel Xeon 2.30GHz).
-  Integers and strings in nested `FLOAT` columns, and `DOUBLE` columns, take the same time as before.
+  Strings in nested `FLOAT` columns take the same time as before.
+- Appending lists of booleans, `FLOAT`, `DOUBLE` and integers of up to 64 bits is faster: 10,000 `DOUBLE[]` rows
+  of 20 elements took 19 ms instead of 43 ms, and 1,000 `FLOAT[768]` rows 51 ms instead of the 87 ms the change
+  above gives (same calls and versions, median of 9 processes, x86-64 Intel Xeon 2.10GHz).
 - Fetching nested `FLOAT` and `DOUBLE` values as text, the default, is faster: 1,000 `FLOAT[768]` rows took
   98 ms instead of 422 ms (`fetchColumn()`, median of 9 runs, PHP 8.3.6, DuckDB 2.0.1, x86-64 Intel Xeon
   2.10GHz). Values that also hold a type DuckDB renders itself, such as `BIT`, take the same time.

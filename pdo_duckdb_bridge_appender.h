@@ -17,6 +17,18 @@ pdd_bridge_status pdd_bridge_appender_create(duckdb_connection connection,
 pdd_bridge_status pdd_bridge_appender_cast(duckdb_value input, duckdb_logical_type type,
     duckdb_value *out, pdd_bridge_error *error);
 
+typedef union {
+    int64_t integer;
+    double floating;
+} pdd_bridge_number;
+
+/* Build a LIST, or an ARRAY when fixed, of BOOLEAN, FLOAT, DOUBLE or an integer type of up to 64 bits.
+ * numbers holds count elements, floating for FLOAT and DOUBLE; the caller checks that each fits the type.
+ * Any integer but 0 is a true BOOLEAN.
+ * A true nulls[i] makes element i NULL. Free out with duckdb_destroy_value(). */
+pdd_bridge_status pdd_bridge_appender_numbers(duckdb_logical_type element, bool fixed,
+    const pdd_bridge_number *numbers, const bool *nulls, idx_t count, duckdb_value *out, pdd_bridge_error *error);
+
 /* Fails with DuckDB's own message unless the connection can cast this valid UTF-8 text to JSON. */
 pdd_bridge_status pdd_bridge_appender_check_json(duckdb_connection connection, const char *data, size_t length,
     pdd_bridge_error *error);
