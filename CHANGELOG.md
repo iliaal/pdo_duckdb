@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Native structured fetches of nonempty `LIST` and fixed `ARRAY` values
+  with flat, unaliased `BIT` leaves reuse the scalar formatter and avoid a
+  logical-type lookup for every non-null element. On 4,099 generated shipment
+  rows with 32 nullable bit-coded status readings, lookups fell from 131,651
+  to 8,198 per query. Across seven alternating pairs of 48 query-and-fetchAll
+  repetitions, median paired CPU reduction was 4.6% for bit lists (seven
+  wins) and 18.4% for mixed rows (five wins, noisy; integer-only controls had
+  inconsistent results). PHP 8.4.28, DuckDB 2.0.1, one thread, AMD EPYC 9V74
+  Linux x86-64. Values are unchanged; non-flat/aliased leaves and default text
+  rendering keep their existing paths.
 - Appending 1,000 `FLOAT[768]` rows of PHP floats took 74.7 ms instead of 189.5 ms (`appendRow()` and
   `flush()`, median of 7 runs, one thread, PHP 8.3.6, DuckDB 2.0.1, x86-64 Intel Xeon 2.30GHz).
   Strings in nested `FLOAT` columns take the same time as before.
