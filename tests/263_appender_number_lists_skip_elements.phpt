@@ -23,7 +23,7 @@ for ($i = 1; $i < 128; $i++) {
     $deep = [$deep];
 }
 
-// The functions that build an element, NULL included, or a list from elements.
+// The functions that build an element, NULL included. DuckDB's list builders would cast each one.
 $symbols = 'duckdb_create_(?:bool|u?int(?:8|16|32|64)|float|double|null_value|list_value|array_value)';
 $cases = [
     ['BOOLEAN[]', [true, 0, null], 0],
@@ -41,12 +41,12 @@ $cases = [
     ['INTEGER[]', [&$one, &$one], 0],
     ['MAP(VARCHAR, DOUBLE[])', ['a' => [0.5]], 0],
     // Off the direct path: an element that needs a cast, another element type, no elements.
-    ['DOUBLE[]', [0.5, 1, '2'], 2], // the DOUBLE constructor and the list
-    ['INTEGER[]', [1, 2.5], 3],
-    ['HUGEINT[]', [null], 2],
-    ['INTEGER[]', [], 1],
-    ['INTEGER[][]', [[1], [2]], 1], // the outer list
-    ['INTEGER' . str_repeat('[]', 128), $deep, 1], // the 127 outer lists
+    ['DOUBLE[]', [0.5, 1, '2'], 1], // the DOUBLE constructor
+    ['INTEGER[]', [1, 2.5], 2],
+    ['HUGEINT[]', [null], 1],
+    ['INTEGER[]', [], 0],
+    ['INTEGER[][]', [[1], [2]], 0],
+    ['INTEGER' . str_repeat('[]', 128), $deep, 0],
 ];
 foreach ($cases as [$type, $value, $want]) {
     $got = symbols_called($symbols, $type, $value);

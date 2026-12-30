@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fetching nested `FLOAT` and `DOUBLE` values as text, the default, is faster: 1,000 `FLOAT[768]` rows took
   98 ms instead of 422 ms (`fetchColumn()`, median of 9 runs, PHP 8.3.6, DuckDB 2.0.1, x86-64 Intel Xeon
   2.10GHz). Values that also hold a type DuckDB renders itself, such as `BIT`, take the same time.
+- `appendRow()` builds most nested values faster: 10,000 `MAP(VARCHAR, VARCHAR)` rows of 4 entries took 18.2 ms instead
+  of 47.4 ms, 5,000 rows of 5 structs 12.4 ms instead of 20.2 ms (with `flush()`, median of 11 processes, PHP 8.3.6,
+  DuckDB 2.0.1, x86-64 Intel Xeon 2.30GHz). Lists whose elements need a cast, such as `DATE[]`, take the same time.
 
 - Native structured fetches of nonempty `LIST` and fixed `ARRAY` values with flat,
   unaliased temporal leaves borrow the leaf storage once and reuse the scalar

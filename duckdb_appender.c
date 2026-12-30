@@ -1624,6 +1624,42 @@ static bool pdo_duckdb_appender_is_number(duckdb_type tid)
 	}
 }
 
+/* NULL when a child cannot be cast. Empties keys and values, which the caller still destroys. */
+static duckdb_value pdo_duckdb_appender_build_nested(const pdo_duckdb_nested_render_type *t, duckdb_value *keys,
+	duckdb_value *values, idx_t count)
+{
+	pdd_bridge_error error = {0};
+	duckdb_value value = NULL;
+
+	if (pdd_bridge_appender_nested(t->logical_type, keys, values, count, &value, &error) != PDD_BRIDGE_OK) {
+		pdd_bridge_error_free(&error);
+	}
+	return value;
+}
+
+/* Whether the keys of a PHP array stay distinct as MAP keys of this type. Strings
+ * keep their bytes in a VARCHAR, and integers their value in a VARCHAR or an
+ * integer type of up to 64 bits. False means that DuckDB has to compare them:
+ * the casts of '1' and '01' to INTEGER are equal, for example. */
+static bool pdo_duckdb_appender_unique_keys(duckdb_type tid, bool strings, bool integers)
+{
+	switch (tid) {
+		case DUCKDB_TYPE_VARCHAR:
+			return !(strings && integers);
+		case DUCKDB_TYPE_TINYINT:
+		case DUCKDB_TYPE_SMALLINT:
+		case DUCKDB_TYPE_INTEGER:
+		case DUCKDB_TYPE_BIGINT:
+		case DUCKDB_TYPE_UTINYINT:
+		case DUCKDB_TYPE_USMALLINT:
+		case DUCKDB_TYPE_UINTEGER:
+		case DUCKDB_TYPE_UBIGINT:
+			return !strings;
+		default:
+			return false;
+	}
+}
+
 /* depth starts at zero; argpos is the 1-based appendRow() argument number. */
 static duckdb_value pdo_duckdb_build_value_impl(pdo_duckdb_db_handle *H, zval *z, const pdo_duckdb_nested_render_type *t,
 	uint32_t argpos, int depth, pdo_duckdb_cell_input *input)
@@ -1683,8 +1719,6 @@ static duckdb_value pdo_duckdb_build_value_impl(pdo_duckdb_db_handle *H, zval *z
 	switch (tid) {
 		case DUCKDB_TYPE_LIST:
 		case DUCKDB_TYPE_ARRAY: {
-			/* Borrowed from the cached descriptor; never destroyed here. */
-			duckdb_logical_type ct = t->children[0]->logical_type;
 			idx_t n = zend_hash_num_elements(ht);
 
 			if (!zend_array_is_list(ht)) {
@@ -1705,8 +1739,7 @@ static duckdb_value pdo_duckdb_build_value_impl(pdo_duckdb_db_handle *H, zval *z
 					return list;
 				}
 			}
-			/* create_list_value rejects a NULL values pointer, even for an empty
-			 * list. */
+			/* The bridge rejects a NULL values pointer, even for an empty list. */
 			input->count = n;
 			duckdb_value *vals = input->values = pdo_duckdb_appender_calloc(n ? n : 1, sizeof(duckdb_value));
 			idx_t built = 0;
@@ -1724,9 +1757,7 @@ static duckdb_value pdo_duckdb_build_value_impl(pdo_duckdb_db_handle *H, zval *z
 			} ZEND_HASH_FOREACH_END();
 
 			if (ok) {
-				ret = (tid == DUCKDB_TYPE_LIST)
-					? duckdb_create_list_value(ct, vals, n)
-					: duckdb_create_array_value(ct, vals, n);
+				ret = pdo_duckdb_appender_build_nested(t, NULL, vals, n);
 				if (!ret) {
 					zend_value_error("Pdo\\Duckdb\\Appender::appendRow(): argument #%u could not be built as a nested value", argpos);
 				}
@@ -1776,7 +1807,7 @@ static duckdb_value pdo_duckdb_build_value_impl(pdo_duckdb_db_handle *H, zval *z
 			}
 
 			if (ok) {
-				ret = duckdb_create_struct_value(t->logical_type, vals);
+				ret = pdo_duckdb_appender_build_nested(t, NULL, vals, cnt);
 				if (!ret) {
 					zend_value_error("Pdo\\Duckdb\\Appender::appendRow(): argument #%u could not be built as a struct", argpos);
 				}
@@ -1791,7 +1822,7 @@ static duckdb_value pdo_duckdb_build_value_impl(pdo_duckdb_db_handle *H, zval *z
 			duckdb_value *vals;
 			idx_t built = 0;
 			duckdb_value ret = NULL;
-			bool ok = true;
+			bool ok = true, strings = false, integers = false;
 			zend_string *skey;
 			zend_ulong nkey;
 			zval *val;
@@ -1809,7 +1840,9 @@ static duckdb_value pdo_duckdb_build_value_impl(pdo_duckdb_db_handle *H, zval *z
 
 				if (skey) {
 					ZVAL_STR(&ztmp, skey);
+					strings = true;
 				} else {
+					integers = true;
 					ZVAL_LONG(&ztmp, (zend_long)nkey);
 				}
 				kv = keys[built] = pdo_duckdb_build_value(H, &ztmp, t->children[0], argpos, depth + 1);
@@ -1820,7 +1853,10 @@ static duckdb_value pdo_duckdb_build_value_impl(pdo_duckdb_db_handle *H, zval *z
 			} ZEND_HASH_FOREACH_END();
 
 			if (ok) {
-				ret = duckdb_create_map_value(t->logical_type, keys, vals, n);
+				/* DuckDB's own function looks for equal keys, which is slow. */
+				ret = pdo_duckdb_appender_unique_keys(t->children[0]->type, strings, integers)
+					? pdo_duckdb_appender_build_nested(t, keys, vals, n)
+					: duckdb_create_map_value(t->logical_type, keys, vals, n);
 				if (!ret) {
 					zend_value_error("Pdo\\Duckdb\\Appender::appendRow(): argument #%u could not be built as a map", argpos);
 				}

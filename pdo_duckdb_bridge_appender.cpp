@@ -180,6 +180,32 @@ private:
 };
 #endif
 
+/* Value::LIST(), ARRAY(), STRUCT() and MAP() pass each child through DefaultCastAs(), which sets up a
+ * CastFunctionSet before it sees that the types match. This takes children that already have their types. */
+duckdb::Value nested_value(const duckdb::LogicalType &type, duckdb::vector<duckdb::Value> children) {
+    auto value = duckdb::Value::LIST(duckdb::LogicalType::BOOLEAN, duckdb::vector<duckdb::Value>());
+    /* The four types share one payload, a vector that is not const and that no other value refers to yet. */
+    const_cast<duckdb::vector<duckdb::Value> &>(duckdb::ListValue::GetChildren(value)) = std::move(children);
+#if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
+    return value.WithType(type);
+#else
+    value.Reinterpret(type);
+    return value;
+#endif
+}
+
+duckdb::Value fit(duckdb::Value value, const duckdb::LogicalType &type) {
+    if (value.type() == type) {
+        return value;
+    }
+    return value.IsNull() ? duckdb::Value(type) : value.DefaultCastAs(type);
+}
+
+duckdb::Value take(duckdb_value value, const duckdb::LogicalType &type) {
+    pdd_bridge::require(value != nullptr, "Missing Appender element");
+    return fit(std::move(*reinterpret_cast<duckdb::Value *>(value)), type);
+}
+
 template <class T>
 duckdb::vector<duckdb::Value> number_values(const duckdb::LogicalType &type, const pdd_bridge_number *numbers,
                                             const bool *nulls, idx_t count) {
@@ -296,9 +322,66 @@ extern "C" pdd_bridge_status pdd_bridge_appender_numbers(duckdb_logical_type ele
         pdd_bridge::require(!fixed || count < duckdb::ArrayType::MAX_ARRAY_SIZE, "Too many ARRAY elements");
         const auto &type = *reinterpret_cast<duckdb::LogicalType *>(element);
         auto values = number_values(type, numbers, nulls, count);
-        auto value = std::make_unique<duckdb::Value>(fixed ? duckdb::Value::ARRAY(type, std::move(values))
-                                                           : duckdb::Value::LIST(type, std::move(values)));
+        for (auto &value : values) {
+            value = fit(std::move(value), type);
+        }
+        auto value = std::make_unique<duckdb::Value>(nested_value(
+            fixed ? duckdb::LogicalType::ARRAY(type, count) : duckdb::LogicalType::LIST(type), std::move(values)));
         *out = reinterpret_cast<duckdb_value>(value.release());
+    });
+}
+
+extern "C" pdd_bridge_status pdd_bridge_appender_nested(duckdb_logical_type nested, duckdb_value *keys,
+    duckdb_value *values, idx_t count, duckdb_value *out, pdd_bridge_error *error) {
+    if (out) {
+        *out = nullptr;
+    }
+    return pdd_bridge::guard(error, [&]() {
+        pdd_bridge::require(nested != nullptr && values != nullptr && out != nullptr, "Missing Appender nested argument");
+        const auto &type = *reinterpret_cast<duckdb::LogicalType *>(nested);
+        duckdb::vector<duckdb::Value> children;
+        children.reserve(count);
+        switch (type.id()) {
+        case duckdb::LogicalTypeId::LIST:
+        case duckdb::LogicalTypeId::ARRAY: {
+            const bool fixed = type.id() == duckdb::LogicalTypeId::ARRAY;
+            /* The limit duckdb_create_array_value() has. */
+            pdd_bridge::require(!fixed || (count == duckdb::ArrayType::GetSize(type) &&
+                                           count < duckdb::ArrayType::MAX_ARRAY_SIZE), "Unsupported ARRAY size");
+            const auto &child = fixed ? duckdb::ArrayType::GetChildType(type) : duckdb::ListType::GetChildType(type);
+            for (idx_t index = 0; index < count; ++index) {
+                children.push_back(take(values[index], child));
+            }
+            break;
+        }
+#if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
+        case duckdb::LogicalTypeId::TUPLE: /* a STRUCT to the C API and to DuckDB 1.5 */
+#endif
+        case duckdb::LogicalTypeId::STRUCT: {
+            const auto &fields = duckdb::StructType::GetChildTypes(type);
+            pdd_bridge::require(count == fields.size(), "Wrong STRUCT field count");
+            for (idx_t index = 0; index < count; ++index) {
+                children.push_back(take(values[index], fields[index].second));
+            }
+            break;
+        }
+        case duckdb::LogicalTypeId::MAP: {
+            pdd_bridge::require(keys != nullptr, "Missing Appender MAP keys");
+            const auto &entry = duckdb::ListType::GetChildType(type);
+            for (idx_t index = 0; index < count; ++index) {
+                duckdb::vector<duckdb::Value> pair;
+                pair.reserve(2);
+                pair.push_back(take(keys[index], duckdb::MapType::KeyType(type)));
+                pair.push_back(take(values[index], duckdb::MapType::ValueType(type)));
+                children.push_back(nested_value(entry, std::move(pair)));
+            }
+            break;
+        }
+        default:
+            throw std::invalid_argument("Unsupported Appender nested type");
+        }
+        *out = reinterpret_cast<duckdb_value>(std::make_unique<duckdb::Value>(
+            nested_value(type, std::move(children))).release());
     });
 }
 
