@@ -659,7 +659,7 @@ bool pdd_bridge_value_flat_string_data(duckdb_vector vector, const void **out) {
     return true;
 }
 
-duckdb_type pdd_bridge_value_flat_formatted_integer_data(duckdb_vector vector, const void **out) {
+duckdb_type pdd_bridge_value_flat_formatted_data(duckdb_vector vector, const void **out) {
     *out = nullptr;
     const auto &v = *reinterpret_cast<const duckdb::Vector *>(vector);
     if (v.GetVectorType() != duckdb::VectorType::FLAT_VECTOR) return DUCKDB_TYPE_INVALID;
@@ -672,6 +672,21 @@ duckdb_type pdd_bridge_value_flat_formatted_integer_data(duckdb_vector vector, c
         case LogicalTypeId::UBIGINT:  *out = FlatVector::GetData<uint64_t>(v); return DUCKDB_TYPE_UBIGINT;
         case LogicalTypeId::HUGEINT:  *out = FlatVector::GetData<duckdb::hugeint_t>(v); return DUCKDB_TYPE_HUGEINT;
         case LogicalTypeId::UHUGEINT: *out = FlatVector::GetData<duckdb::uhugeint_t>(v); return DUCKDB_TYPE_UHUGEINT;
+        /* These C API layouts are already used by the scalar text renderer.
+         * Borrow the same flat storage once rather than clone each logical type. */
+        case LogicalTypeId::DATE:          *out = duckdb_vector_get_data(vector); return DUCKDB_TYPE_DATE;
+        case LogicalTypeId::TIME:          *out = duckdb_vector_get_data(vector); return DUCKDB_TYPE_TIME;
+        case LogicalTypeId::TIME_NS:       *out = duckdb_vector_get_data(vector); return DUCKDB_TYPE_TIME_NS;
+        case LogicalTypeId::TIME_TZ:       *out = duckdb_vector_get_data(vector); return DUCKDB_TYPE_TIME_TZ;
+        case LogicalTypeId::TIMESTAMP:     *out = duckdb_vector_get_data(vector); return DUCKDB_TYPE_TIMESTAMP;
+        case LogicalTypeId::TIMESTAMP_SEC: *out = duckdb_vector_get_data(vector); return DUCKDB_TYPE_TIMESTAMP_S;
+        case LogicalTypeId::TIMESTAMP_MS:  *out = duckdb_vector_get_data(vector); return DUCKDB_TYPE_TIMESTAMP_MS;
+        case LogicalTypeId::TIMESTAMP_NS:  *out = duckdb_vector_get_data(vector); return DUCKDB_TYPE_TIMESTAMP_NS;
+        case LogicalTypeId::TIMESTAMP_TZ:  *out = duckdb_vector_get_data(vector); return DUCKDB_TYPE_TIMESTAMP_TZ;
+#if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
+        case LogicalTypeId::TIMESTAMP_TZ_NS: *out = duckdb_vector_get_data(vector); return DUCKDB_TYPE_TIMESTAMP_TZ_NS;
+#endif
+        case LogicalTypeId::INTERVAL:      *out = duckdb_vector_get_data(vector); return DUCKDB_TYPE_INTERVAL;
         default: return DUCKDB_TYPE_INVALID;
     }
 }

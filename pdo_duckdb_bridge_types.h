@@ -76,8 +76,8 @@ bool pdd_bridge_value_flat_string(duckdb_vector vector, idx_t row, const char **
 /* Borrow flat, unaliased VARCHAR/BLOB storage. Aliases (including JSON)
  * and non-flat vectors require the existing per-value conversion. */
 bool pdd_bridge_value_flat_string_data(duckdb_vector vector, const void **out);
-/* Borrow flat, unaliased UUID or wide integer storage for scalar string formatting. */
-duckdb_type pdd_bridge_value_flat_formatted_integer_data(duckdb_vector vector, const void **out);
+/* Borrow flat, unaliased UUID, wide integer or temporal storage for scalar string formatting. */
+duckdb_type pdd_bridge_value_flat_formatted_data(duckdb_vector vector, const void **out);
 /* Borrow flat, unaliased DECIMAL storage with valid precision and scale. */
 bool pdd_bridge_value_flat_decimal_data(duckdb_vector vector, const void **out);
 /* MAP children are entry STRUCTs (key, value); UNION children are its numeric tag and active value. */
