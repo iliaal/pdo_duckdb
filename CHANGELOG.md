@@ -29,6 +29,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   alternating process pairs, PHP 8.4.28, DuckDB 2.0.1, AMD EPYC 9V74 Linux x86-64).
   Values are unchanged; scalar, integer-list and short-list controls showed no
   reliable gain.
+- Native structured fetches reuse PHP's interned `key`, `value` and `type`
+  array and property names (including exact matching STRUCT fields). Fetching
+  4,099 synthetic shipment rows with 32 nullable MAP readings used 16.7% less
+  peak PHP memory (64,837,560 to 54,016,200 bytes). Structs with those field
+  names used 18.1% less peak memory and JSON objects 14.5% less. The seven
+  alternating process pairs used PHP 8.4.28, DuckDB 2.0.1, and AMD EPYC 9V74
+  Linux x86-64; serialized results match. Default string rendering is unchanged.
 
 ## [0.10.2] - 2026-12-28
 
