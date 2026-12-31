@@ -407,6 +407,11 @@ control wrapped by `EXPLAIN ANALYZE`. DuckDB reports only the outer `EXPLAIN`
 statement type, so the driver tracks the wrapped effect itself after the
 statement succeeds.
 
+When a `COMMIT` fails, for example on a primary key conflict with another
+connection or because `open_basedir` refuses the `.wal` file, DuckDB ends the
+transaction and discards its changes. `inTransaction()` then returns `false`:
+don't call `rollBack()`, start a new transaction instead.
+
 ### Multi-statement `exec()`
 
 `exec()` returns the last statement's row count:
@@ -417,7 +422,9 @@ INSERT's. If you need the intermediate `rowCount()`, split the statements.
 
 When `open_basedir` is set, DuckDB's SQL-level external file access
 (`read_csv`, `COPY`, `ATTACH`, `httpfs`, …) is disabled, so the sandbox covers
-SQL as well as the database file path. If `open_basedir` is tightened after a
+SQL as well as the database file path. The exception is the databases a
+connection has open: SQL can still read their own files, for example with
+`read_blob()`. If `open_basedir` is tightened after a
 handle exists, the driver clears DuckDB path allowlists before disabling
 external access and locks the connection configuration. You can still load an
 extension compiled into DuckDB, such as `LOAD json`; the sandbox blocks

@@ -9,15 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- With `open_basedir` set, a database is refused when one of the
-  `.wal`, `.wal.checkpoint` or `.wal.recovery` files next to it is a link
-  that leaves the allowed directories.
-- With `open_basedir` set, DuckDB no longer follows a link out of the allowed
-  directories when it opens, creates, renames or removes one of its database
-  files, even if the link was created after the database was opened. On Linux
-  with `/proc` mounted this also holds against a link swapped in during the
-  operation; on macOS, and on Linux without `/proc`, it does not. Windows is
-  not covered: there only the check at open applies.
+- `open_basedir` now also applies to the files DuckDB keeps next to a database
+  (`.wal`, `.wal.checkpoint` and `.wal.recovery`), and is checked on every
+  file operation instead of only when the database is opened. A database whose
+  files lead out of the allowed directories is refused, and later writes to
+  such a path fail. On Windows the check still runs only when the database is
+  opened. The README describes what each platform guarantees.
 - A `PDOStatement` freed after its `PDO` object, by the cycle collector or at
   request shutdown, no longer uses the closed connection. Closing the
   connection now releases the results and prepared statements that remain.

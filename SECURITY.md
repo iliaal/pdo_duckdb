@@ -53,12 +53,15 @@ In scope:
   parameter declares unusual types, widths, or NULL patterns.
 - `open_basedir` bypasses. On the database file, the driver runs the
   `duckdb:` DSN path through `php_check_open_basedir()` before opening
-  it. When `open_basedir` is set, it applies a locked DuckDB sandbox
+  it. On Linux and macOS it also checks the database file and the `.wal`
+  files next to it each time DuckDB opens, creates, renames or removes one.
+  When `open_basedir` is set, it applies a locked DuckDB sandbox
   profile: it sets `enable_external_access=false`, rejects or clears path
   allowlists (leaving `temp_directory` empty so DuckDB can't seed a permanent
   allowlist from it), disables extension auto-install/load, and locks runtime
   configuration. The sandbox blocks `read_csv`, `COPY`, `ATTACH`, downloaded
-  extensions, and extension files, including paths inside `open_basedir`. If
+  extensions, and extension files, including paths inside `open_basedir`;
+  only the files of the databases a connection has open stay readable. If
   `open_basedir` is re-narrowed after the sandbox is applied, the driver fails
   closed, because DuckDB freezes the allowlists. `LOAD` still works for an
   extension compiled into DuckDB, such as `json`, because it doesn't cross a
