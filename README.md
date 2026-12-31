@@ -194,7 +194,9 @@ configuration after applying the sandbox profile. DuckDB has no
 descriptor-based open API, so the database-file path check and DuckDB's open
 are separate filesystem operations. For file-backed databases, keep every
 writable path component below trusted, non-writable directory ancestry so an
-attacker can't swap in a file or symlink between the check and the open.
+attacker can't swap in a file or symlink between the check and the open. The
+same applies to the `.wal` files DuckDB creates next to the database while it
+is open.
 
 ## 🛠️ Bulk insert (Appender)
 

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- With `open_basedir` set, a database is refused when one of the
+  `.wal`, `.wal.checkpoint` or `.wal.recovery` files next to it is a link
+  that leaves the allowed directories.
+
 ### Performance
 
 - Native structured fetches of nonempty `LIST` and fixed `ARRAY` values

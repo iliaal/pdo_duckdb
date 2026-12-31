@@ -1858,6 +1858,31 @@ static bool pdo_duckdb_detach_out_of_basedir(pdo_duckdb_db_handle *H, duckdb_con
 	return ok;
 }
 
+static bool pdo_duckdb_allowed_path_row(void *ctx, char **cells)
+{
+	(void)ctx;
+	return cells[0] && php_check_open_basedir_ex(cells[0], 0) == 0;
+}
+
+/* Turning external access off makes DuckDB allow every attached database and its
+ * side files again, with links resolved. Check what it settled on. */
+static bool pdo_duckdb_allowlists_in_basedir(duckdb_connection conn)
+{
+	duckdb_result res = {0};
+	idx_t rows;
+	bool ok, nul_cell;
+
+	if (duckdb_query(conn,
+			"SELECT unnest(current_setting('allowed_paths') || current_setting('allowed_directories'))",
+			&res) != DuckDBSuccess) {
+		duckdb_destroy_result(&res);
+		return false;
+	}
+	ok = pdo_duckdb_each_varchar_row(&res, 1, pdo_duckdb_allowed_path_row, NULL, &rows, &nul_cell);
+	duckdb_destroy_result(&res);
+	return ok;
+}
+
 /* Empty temp before the flip: a non-empty temp_directory is re-allowlisted by
  * DuckDB OnSet and cannot be cleared afterward (do not seed basedir root). */
 static const char *const pdo_duckdb_profile_pre_detach[] = {
@@ -2163,7 +2188,8 @@ static bool pdo_duckdb_admit_loaded_extensions(pdo_duckdb_db_handle *H, duckdb_c
  *    allowed_directories/allowed_paths changes after external access is off, but
  *    pre-existing allowlists remain effective.
  * 4. enable_external_access=false runs DuckDB's OnSet (empty temp seeds nothing).
- * 5. lock_configuration last so none of the above can be undone. */
+ * 5. lock_configuration last so none of the above can be undone.
+ * 6. Refuse if the allowlists that step 4 rebuilt reach outside open_basedir. */
 static bool pdo_duckdb_apply_instance_sandbox(pdo_duckdb_db_handle *H, duckdb_connection inspect)
 {
 	size_t i;
@@ -2206,6 +2232,10 @@ static bool pdo_duckdb_apply_instance_sandbox(pdo_duckdb_db_handle *H, duckdb_co
 			pdo_duckdb_refuse_sandbox(H, "Unable to lock the shared open_basedir sandbox");
 			return false;
 		}
+	}
+	if (!pdo_duckdb_allowlists_in_basedir(inspect)) {
+		pdo_duckdb_refuse_sandbox(H, "a file of an attached database resolves outside open_basedir");
+		return false;
 	}
 	H->instance->external_access_disabled = true;
 	/* Only reached from enforce_sandbox, which has checked that open_basedir is
@@ -2628,6 +2658,35 @@ static const struct pdo_dbh_methods duckdb_methods = {
 	/* in_transaction: NULL -> PDO uses its internal transaction tracking. */
 };
 
+/* DuckDB opens its write-ahead log files next to the database without a
+ * basedir check of its own, and creates them next to the resolved file when the
+ * database path is a link. */
+static bool pdo_duckdb_side_files_in_basedir(const char *path)
+{
+	static const char *const suffixes[] = {".wal", ".wal.checkpoint", ".wal.recovery"};
+	char resolved[MAXPATHLEN];
+	size_t i;
+
+	if (!(PG(open_basedir) && *PG(open_basedir))) {
+		return true;
+	}
+	if (VCWD_REALPATH(path, resolved)) {
+		path = resolved;
+	}
+	for (i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
+		char *side_file;
+		bool allowed;
+
+		spprintf(&side_file, 0, "%s%s", path, suffixes[i]);
+		allowed = php_check_open_basedir_ex(side_file, 0) == 0;
+		efree(side_file);
+		if (!allowed) {
+			return false;
+		}
+	}
+	return true;
+}
+
 /* Returns an emalloc'd path, or NULL for in-memory ("" / ":memory:"). On
  * failure returns NULL with *deny_reason set; an unresolvable path and an
  * open_basedir denial get distinct messages. */
@@ -2648,6 +2707,11 @@ static char *duckdb_make_path_safe(const char *data_source, const char **deny_re
 	if (php_check_open_basedir(fullpath)) {
 		efree(fullpath);
 		*deny_reason = "open_basedir prohibits it";
+		return NULL;
+	}
+	if (!pdo_duckdb_side_files_in_basedir(fullpath)) {
+		efree(fullpath);
+		*deny_reason = "open_basedir prohibits one of its write-ahead log files";
 		return NULL;
 	}
 
