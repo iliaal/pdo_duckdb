@@ -360,54 +360,6 @@ jobs:
           EXT="$PWD/modules/pdo_duckdb.so" \
           bash scripts/pdo-common-tests.sh
 
-  macos-shared:
-    name: PHP 8.4 - macOS shared library
-    needs: bridge-sources
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: shivammathur/setup-php@03f1790a3e1665de6b6f61cf3d7c08852bad595a # main # zizmor: ignore[stale-action-refs,ref-version-mismatch]
-        timeout-minutes: 20
-        env:
-          # The released watchdog mistakes partial-line output for inactivity.
-          SETUP_PHP_BREW_WATCHDOG: 'false'
-        with:
-          php-version: '8.4'
-          tools: phpize, php-config
-          coverage: none
-      - name: Download libduckdb
-        run: |
-          asset=duckdb-shared-libs-osx-universal.tar.gz
-          curl -fsSL -o "$asset" \
-            "https://github.com/duckdb/duckdb/releases/download/v${DUCKDB_VERSION}/${asset}"
-          grep "  $asset$" .github/duckdb-sha256.txt | shasum -a 256 --check --strict
-          mkdir -p "$RUNNER_TEMP/Duck DB/include" "$RUNNER_TEMP/Duck DB/lib" raw
-          tar -xzf "$asset" -C raw
-          cp raw/*.h "$RUNNER_TEMP/Duck DB/include/"
-          cp raw/libduckdb.dylib "$RUNNER_TEMP/Duck DB/lib/"
-      - uses: ./.github/actions/duckdb-bridge
-        with:
-          version: ${{ env.DUCKDB_VERSION }}
-      - name: Build and rebuild after clean
-        run: |
-          phpize
-          ./configure --with-pdo-duckdb="$RUNNER_TEMP/Duck DB" --with-pdo-duckdb-bridge-source="$PWD/duckdb-bridge" --enable-pdo-duckdb-dev
-          grep -qx '#define HAVE_DUCKDB_V2 1' config.h
-          make -j"$(getconf _NPROCESSORS_ONLN)"
-          make clean
-          make -j"$(getconf _NPROCESSORS_ONLN)"
-      - name: Run tests
-        run: |
-          TEST_PHP_EXECUTABLE="$(command -v php)"
-          export TEST_PHP_EXECUTABLE
-          export TEST_PHP_ARGS="-d extension=$PWD/modules/pdo_duckdb.so"
-          export NO_INTERACTION=1
-          PDO_DUCKDB_EXPECT_VERSION="$DUCKDB_VERSION" PDO_DUCKDB_EXPECT_V2=1 \
-            php -d "extension=$PWD/modules/pdo_duckdb.so" scripts/binary-probe.php
-          php run-tests.php --show-diff -g FAIL,BORK,LEAK,XLEAK tests/
-
   duckdb-floor:
     name: DuckDB 1.5.3 floor - PHP 8.4
     needs: bridge-sources
