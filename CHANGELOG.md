@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   transaction when a commit fails, for example on a primary key conflict with
   another connection, but the handle kept reporting it: `rollBack()` failed and
   `beginTransaction()` threw "There is already an active transaction".
+- Unicode spaces such as a no-break space, U+3000 or a BOM separate SQL tokens
+  in the placeholder scanner. A `:name` written directly after one was not read
+  as a placeholder, and one after a keyword was taken as part of it, so a `?` or
+  `:name` inside a following `E'...'` or `$$...$$` literal was rewritten.
 
 ### Performance
 
