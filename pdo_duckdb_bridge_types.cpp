@@ -710,8 +710,9 @@ duckdb_type pdd_bridge_value_flat_enum_data(duckdb_vector vector, const void **i
             default: return DUCKDB_TYPE_INVALID;
         }
         const auto &dictionary = duckdb::EnumType::GetValuesInsertOrder(type);
+        // A null validity mask means no nulls on both supported engine generations.
         if (dictionary.GetVectorType() != duckdb::VectorType::FLAT_VECTOR ||
-            !duckdb::FlatVector::Validity(dictionary).AllValid()) return DUCKDB_TYPE_INVALID;
+            duckdb::FlatVector::Validity(dictionary).GetData() != nullptr) return DUCKDB_TYPE_INVALID;
         *size = duckdb::EnumType::GetSize(type);
         *labels = duckdb::FlatVector::GetData<duckdb::string_t>(dictionary);
         *indices = duckdb_vector_get_data(vector);
