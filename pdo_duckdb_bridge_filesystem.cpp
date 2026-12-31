@@ -351,7 +351,9 @@ class BasedirFileSystem final : public duckdb::LocalFileSystem {
 // file, and closing it keeps the process's fcntl locks, which closing an ordinary descriptor would drop. Without
 // O_PATH or /proc the name is the resolved path, which can still be replaced between the check and its use.
 struct Pin {
-	explicit Pin(const std::string &path) {
+	Pin() = default;
+	// Delegating makes the object complete first, so the destructor closes the descriptor if an allocation throws.
+	explicit Pin(const std::string &path) : Pin() {
 #ifdef O_PATH
 		descriptor = open(path.c_str(), O_PATH | O_CLOEXEC);
 		if (descriptor < 0) {
@@ -395,7 +397,7 @@ class BasedirFileSystem final : public duckdb::LocalFileSystem {
 
 	duckdb::unique_ptr<duckdb::FileHandle> OpenFile(const std::string &path, duckdb::FileOpenFlags flags,
 													duckdb::optional_ptr<duckdb::FileOpener> opener) override {
-		if (IsEngineMetadata(path, flags)) {
+		if (IsEngineMetadata(path, flags, !opener)) {
 			return duckdb::LocalFileSystem::OpenFile(path, flags, opener);
 		}
 		return Open(path, flags, opener, [&](const std::string &name, const duckdb::FileOpenFlags &how) {
@@ -428,15 +430,19 @@ class BasedirFileSystem final : public duckdb::LocalFileSystem {
 	}
 
   private:
-	// Names only DuckDB itself comes up with: it sizes its memory and thread limits, names the holder of a
-	// conflicting lock and lists the installed extensions from them. SQL cannot reach them inside the sandbox. Only
-	// databases are opened for parallel access, so one that carries such a name is still checked.
-	static bool IsEngineMetadata(const std::string &path, const duckdb::FileOpenFlags &flags) {
+	// Files DuckDB reads for itself: it sizes its memory and thread limits and names the holder of a conflicting lock
+	// without an opener, and lists the installed extensions under a read lock. SQL can spell any of these names, but
+	// its readers always have an opener and never lock. Databases are opened for parallel access.
+	static bool IsEngineMetadata(const std::string &path, duckdb::FileOpenFlags flags, bool internal) {
 		auto ends = [&](const char *suffix) { return duckdb::StringUtil::EndsWith(path, suffix); };
-		return !flags.OpenForWriting() && !flags.RequireParallelAccess() &&
-			   (path == "/proc/self/cgroup" || path.rfind("/sys/fs/cgroup/", 0) == 0 ||
-				(path.rfind("/proc/", 0) == 0 && (ends("/cmdline") || ends("/loginuid"))) ||
-				ends(".duckdb_extension.info") || ends(".duckdb_extension.repo.json"));
+		if (flags.OpenForWriting() || flags.RequireParallelAccess()) {
+			return false;
+		}
+		if (ends(".duckdb_extension.info")) {
+			return flags.Lock() == duckdb::FileLockType::READ_LOCK;
+		}
+		return internal && (path == "/proc/self/cgroup" || path.rfind("/sys/fs/cgroup/", 0) == 0 ||
+							(path.rfind("/proc/", 0) == 0 && (ends("/cmdline") || ends("/loginuid"))));
 	}
 
 	static void Check(const Roots &roots, const Pin &pin, const std::string &path) {

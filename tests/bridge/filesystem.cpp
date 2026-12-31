@@ -373,6 +373,19 @@ void restricted_files() {
 	denied("map", [&] { files.MemoryMapFile(link.string(), map, duckdb::MMapOptions()); });
 #endif
 
+	const auto info = in / "x.duckdb_extension.info", repository = in / "x.duckdb_extension.repo.json";
+	std::filesystem::create_symlink(outside, info);
+	std::filesystem::create_symlink(outside, repository);
+	std::vector<std::string> spellings = {link.string(), info.string(), repository.string()};
+#ifdef __linux__
+	spellings.push_back("/sys/fs/cgroup/../../.." + link.string());
+#endif
+	for (const auto &spelling : spellings) {
+		refused(database, "SELECT content FROM read_blob(" + quote(spelling) + ")", "open_basedir prohibits");
+	}
+	require(files.OpenFile(info.string(), Flags(Flags::FILE_FLAGS_READ) | duckdb::FileLockType::READ_LOCK) != nullptr,
+			"The extension list cannot be read outside open_basedir");
+
 	files.MoveFile(own, link.string());
 	require(!std::filesystem::is_symlink(link), "A move followed the link it replaced");
 	files.RemoveFile(dangling.string());
