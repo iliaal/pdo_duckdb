@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
+#include <vector>
 
 #define REQUIRE(expression) do { \
     if (!(expression)) { std::fprintf(stderr, "Failed at %d: %s\n", __LINE__, #expression); std::exit(1); } \
@@ -112,6 +114,72 @@ static void test_flat_formatted_values() {
     }
 }
 
+static void test_flat_enums() {
+    for (idx_t n : {idx_t(3), idx_t(257), idx_t(65537)}) {
+        std::vector<std::string> names;
+        names.reserve(n);
+        for (idx_t i = 0; i < n; i++) names.emplace_back("shipment-" + std::to_string(i));
+        std::vector<const char *> labels;
+        labels.reserve(n);
+        for (const auto &name : names) labels.push_back(name.c_str());
+        duckdb_logical_type types[] = {duckdb_create_enum_type(labels.data(), n),
+                                      duckdb_create_enum_type(labels.data(), n),
+                                      duckdb_create_logical_type(DUCKDB_TYPE_INTEGER)};
+        duckdb_logical_type_set_alias(types[1], "enum_alias");
+        auto chunk = duckdb_create_data_chunk(types, 3);
+        REQUIRE(chunk != nullptr);
+        duckdb_data_chunk_set_size(chunk, 3);
+        auto vector = duckdb_data_chunk_get_vector(chunk, 0);
+        const void *indices = nullptr, *dictionary = nullptr;
+        idx_t size = 0;
+        const auto storage = n <= 255 ? DUCKDB_TYPE_UTINYINT :
+            n <= 65535 ? DUCKDB_TYPE_USMALLINT : DUCKDB_TYPE_UINTEGER;
+        REQUIRE(pdd_bridge_value_flat_enum_data(vector, &indices, &dictionary, &size) == storage);
+        REQUIRE(indices == duckdb_vector_get_data(vector) && dictionary && size == n);
+        auto last = static_cast<const duckdb_string_t *>(dictionary)[n-1];
+        REQUIRE(duckdb_string_t_length(last) == names.back().size());
+        REQUIRE(std::memcmp(duckdb_string_t_data(&last), names.back().data(), names.back().size()) == 0);
+
+        auto rejected = [&](duckdb_vector input) {
+            REQUIRE(pdd_bridge_value_flat_enum_data(input, &indices, &dictionary, &size) == DUCKDB_TYPE_INVALID);
+            REQUIRE(!indices && !dictionary && size == 0);
+        };
+        rejected(duckdb_data_chunk_get_vector(chunk, 1));
+        rejected(duckdb_data_chunk_get_vector(chunk, 2));
+        auto &native = *reinterpret_cast<duckdb::Vector *>(vector);
+        duckdb::SelectionVector selection(2);
+        selection.set_index(0, 2);
+        selection.set_index(1, 0);
+        native.Slice(selection, 2);
+        REQUIRE(native.GetVectorType() == duckdb::VectorType::DICTIONARY_VECTOR);
+        rejected(vector);
+        // Restore a flat enum vector before probing malformed dictionary metadata.
+        auto second = duckdb_create_data_chunk(types, 1);
+        REQUIRE(second != nullptr);
+        auto second_vector = duckdb_data_chunk_get_vector(second, 0);
+        auto &second_native = *reinterpret_cast<duckdb::Vector *>(second_vector);
+        auto &second_dict = const_cast<duckdb::Vector &>(duckdb::EnumType::GetValuesInsertOrder(second_native.GetType()));
+        const_cast<duckdb::ValidityMask &>(duckdb::FlatVector::Validity(second_dict)).SetInvalid(0);
+        rejected(second_vector);
+        duckdb_destroy_data_chunk(&second);
+
+        // An independently constructed dictionary isolates the layout guard.
+        auto third_type = duckdb_create_enum_type(labels.data(), n);
+        auto third = duckdb_create_data_chunk(&third_type, 1);
+        REQUIRE(third != nullptr);
+        auto third_vector = duckdb_data_chunk_get_vector(third, 0);
+        auto &third_native = *reinterpret_cast<duckdb::Vector *>(third_vector);
+        auto &third_dict = const_cast<duckdb::Vector &>(duckdb::EnumType::GetValuesInsertOrder(third_native.GetType()));
+        third_dict.Slice(selection, 2);
+        REQUIRE(third_dict.GetVectorType() == duckdb::VectorType::DICTIONARY_VECTOR);
+        rejected(third_vector);
+        duckdb_destroy_data_chunk(&third);
+        duckdb_destroy_logical_type(&third_type);
+        duckdb_destroy_data_chunk(&chunk);
+        for (auto &t : types) duckdb_destroy_logical_type(&t);
+    }
+}
+
 static void test_flat_decimals() {
     const auto value = duckdb::Value::DECIMAL(int16_t(123), 4, 2);
 #if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
@@ -145,6 +213,7 @@ int main() {
     test_flat_strings();
     test_flat_formatted_values();
     test_flat_decimals();
+    test_flat_enums();
     const auto value = duckdb::Value::BIGINT(3141592);
 #if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
     duckdb::Vector constant(value, duckdb::count_t(4));

@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Native structured fetches of nonempty `LIST` and fixed `ARRAY` values with
+  flat, unaliased `ENUM` leaves and flat, valid dictionaries borrow the index
+  and label storage once. Querying and fetching 4,099 generated shipment rows
+  with 32 nullable status labels used 78.9% less CPU for anonymous enum lists,
+  77.4% for fixed arrays and 76.7% for named enum lists (median paired
+  reductions over seven alternating process pairs, PHP 8.4.28, DuckDB 2.0.1,
+  one thread, AMD EPYC 9V74 Linux x86-64). Four-element lists also improved;
+  integer/VARCHAR controls were noisy, output and peak PHP heap unchanged.
+  Default text rendering, scalar and non-flat/aliased leaves keep existing paths.
 - Native structured fetches of nonempty `LIST` and fixed `ARRAY` values
   with flat, unaliased `BIT` leaves reuse the scalar formatter and avoid a
   logical-type lookup for every non-null element. On 4,099 generated shipment
