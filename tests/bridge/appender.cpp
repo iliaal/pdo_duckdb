@@ -226,6 +226,18 @@ void numbers_test() {
         }
         duckdb_destroy_logical_type(&type);
     }
+    auto alias = duckdb_create_logical_type(DUCKDB_TYPE_INTEGER);
+    duckdb_logical_type_set_alias(alias, "score");
+    const pdd_bridge_number seven = {7};
+    require(pdd_bridge_appender_numbers(alias, false, &seven, nulls, 1, &out, &error) == PDD_BRIDGE_OK && out,
+            "Aliased number list failed");
+    auto element = duckdb_get_list_child(out, 0);
+    auto name = duckdb_logical_type_get_alias(duckdb_get_value_type(element));
+    require(name && std::string(name) == "score" && duckdb_get_int32(element) == 7, "Number lost the element type's alias");
+    duckdb_free(name);
+    duckdb_destroy_value(&element);
+    duckdb_destroy_value(&out);
+    duckdb_destroy_logical_type(&alias);
     auto text_type = duckdb_create_logical_type(DUCKDB_TYPE_VARCHAR);
     const pdd_bridge_number number = {};
     require(pdd_bridge_appender_numbers(text_type, false, &number, nulls, 1, &out, &error) == PDD_BRIDGE_ERROR && !out,
@@ -236,6 +248,63 @@ void numbers_test() {
             "Missing numbers accepted");
     pdd_bridge_error_free(&error);
     duckdb_destroy_logical_type(&text_type);
+}
+
+void nested_test() {
+    auto text = duckdb_create_logical_type(DUCKDB_TYPE_VARCHAR);
+    auto number = duckdb_create_logical_type(DUCKDB_TYPE_INTEGER);
+    duckdb_logical_type fields[] = {text, number};
+    const char *names[] = {"a", "b"};
+    const struct {
+        duckdb_logical_type type;
+        idx_t count;
+        const char *expected;
+    } cases[] = {
+        {duckdb_create_list_type(text), 2, "[x, 7]"},
+        {duckdb_create_array_type(text, 2), 2, "[x, 7]"},
+        {duckdb_create_struct_type(fields, names, 2), 2, "{'a': x, 'b': 7}"},
+        {duckdb_create_map_type(number, text), 2, "{1=x, 2=7}"},
+        {duckdb_create_array_type(text, 3), 2, nullptr},
+        {duckdb_create_struct_type(fields, names, 1), 2, nullptr},
+        {duckdb_create_struct_type(fields, names, 2), 1, nullptr},
+        {duckdb_create_logical_type(DUCKDB_TYPE_INTEGER), 2, nullptr},
+        {duckdb_create_list_type(number), 2, nullptr},
+    };
+    duckdb_value out = nullptr;
+    pdd_bridge_error error = {};
+    for (auto item : cases) {
+        duckdb_value keys[] = {duckdb_create_int64(1), duckdb_create_int32(2)};
+        duckdb_value values[] = {duckdb_create_varchar("x"), duckdb_create_int64(7)};
+        const auto status = pdd_bridge_appender_nested(item.type, keys, values, item.count, &out, &error);
+        require((status == PDD_BRIDGE_OK) == (item.expected != nullptr) && (out != nullptr) == (item.expected != nullptr),
+                "Wrong nested value status");
+        if (out) {
+            require(duckdb_get_type_id(duckdb_get_value_type(out)) == duckdb_get_type_id(item.type),
+                    "Nested value has the wrong type");
+            auto rendered = duckdb_get_varchar(out);
+            require(std::string(rendered) == item.expected, "Nested value has the wrong children");
+            duckdb_free(rendered);
+            duckdb_destroy_value(&out);
+        }
+        pdd_bridge_error_free(&error);
+        for (auto &value : keys) duckdb_destroy_value(&value);
+        for (auto &value : values) duckdb_destroy_value(&value);
+        duckdb_destroy_logical_type(&item.type);
+    }
+    auto map = duckdb_create_map_type(text, text);
+    duckdb_value missing[] = {nullptr};
+    require(pdd_bridge_appender_nested(map, nullptr, missing, 0, &out, &error) == PDD_BRIDGE_ERROR && !out,
+            "MAP without keys accepted");
+    pdd_bridge_error_free(&error);
+    require(pdd_bridge_appender_nested(map, missing, missing, 1, &out, &error) == PDD_BRIDGE_ERROR && !out,
+            "Missing element accepted");
+    pdd_bridge_error_free(&error);
+    require(pdd_bridge_appender_nested(map, missing, nullptr, 0, &out, &error) == PDD_BRIDGE_ERROR && !out,
+            "Missing values accepted");
+    pdd_bridge_error_free(&error);
+    duckdb_destroy_logical_type(&map);
+    duckdb_destroy_logical_type(&number);
+    duckdb_destroy_logical_type(&text);
 }
 
 void json_test(duckdb_connection connection) {
@@ -363,6 +432,7 @@ int main() {
             common(database.connection);
             cast_test();
             numbers_test();
+            nested_test();
             json_test(database.connection);
 #if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
             nested(database.connection);

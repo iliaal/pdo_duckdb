@@ -29,6 +29,13 @@ typedef union {
 pdd_bridge_status pdd_bridge_appender_numbers(duckdb_logical_type element, bool fixed,
     const pdd_bridge_number *numbers, const bool *nulls, idx_t count, duckdb_value *out, pdd_bridge_error *error);
 
+/* Build a LIST, ARRAY, STRUCT or MAP, casting each child as duckdb_create_list_value() and its siblings would.
+ * Takes over the contents of keys and values, which still need duckdb_destroy_value(), even on failure.
+ * keys is only for a MAP; the caller makes sure that no two are equal and none is NULL.
+ * Free out with duckdb_destroy_value(). */
+pdd_bridge_status pdd_bridge_appender_nested(duckdb_logical_type type, duckdb_value *keys, duckdb_value *values,
+    idx_t count, duckdb_value *out, pdd_bridge_error *error);
+
 /* Fails with DuckDB's own message unless the connection can cast this valid UTF-8 text to JSON. */
 pdd_bridge_status pdd_bridge_appender_check_json(duckdb_connection connection, const char *data, size_t length,
     pdd_bridge_error *error);
