@@ -687,6 +687,7 @@ duckdb_type pdd_bridge_value_flat_formatted_data(duckdb_vector vector, const voi
         case LogicalTypeId::TIMESTAMP_TZ_NS: *out = duckdb_vector_get_data(vector); return DUCKDB_TYPE_TIMESTAMP_TZ_NS;
 #endif
         case LogicalTypeId::INTERVAL:      *out = duckdb_vector_get_data(vector); return DUCKDB_TYPE_INTERVAL;
+        case LogicalTypeId::BIT:           *out = duckdb_vector_get_data(vector); return DUCKDB_TYPE_BIT;
         default: return DUCKDB_TYPE_INVALID;
     }
 }
