@@ -444,6 +444,30 @@ static char *pdo_duckdb_open_error_copy(const char *message)
 	return copy;
 }
 
+/* The open_basedir entries, resolved the way PHP's own check resolves them, as
+ * consecutive NUL-terminated strings ended by an empty one. NULL when unset. */
+static zend_string *pdo_duckdb_basedir_roots(void)
+{
+	const char separator[] = {DEFAULT_DIR_SEPARATOR, '\0'};
+	smart_str roots = {0};
+	char resolved[MAXPATHLEN];
+	char *copy, *entry, *save = NULL;
+
+	if (!(PG(open_basedir) && *PG(open_basedir))) {
+		return NULL;
+	}
+	copy = estrdup(PG(open_basedir));
+	for (entry = php_strtok_r(copy, separator, &save); entry; entry = php_strtok_r(NULL, separator, &save)) {
+		if (expand_filepath(entry, resolved)) {
+			smart_str_appendl(&roots, resolved, strlen(resolved) + 1);
+		}
+	}
+	efree(copy);
+	smart_str_appendc(&roots, '\0');
+	smart_str_0(&roots);
+	return roots.s;
+}
+
 static duckdb_state pdo_duckdb_open_instance(pdo_duckdb_db_handle *H, const char *path,
 		duckdb_config config, char **error)
 {
@@ -455,8 +479,13 @@ static duckdb_state pdo_duckdb_open_instance(pdo_duckdb_db_handle *H, const char
 	bool created = false;
 	duckdb_state state = DuckDBError;
 	pdd_bridge_error bridge_error = {0};
+	zend_string *roots = pdo_duckdb_basedir_roots();
+	pdd_bridge_status installed = pdd_bridge_filesystem_install(config, roots ? ZSTR_VAL(roots) : NULL, &bridge_error);
 
-	if (pdd_bridge_filesystem_install(config, &bridge_error) != PDD_BRIDGE_OK) {
+	if (roots) {
+		zend_string_release(roots);
+	}
+	if (installed != PDD_BRIDGE_OK) {
 		*error = pdo_duckdb_open_error_copy(bridge_error.data ? bridge_error.data : "Unable to install the database filesystem");
 		pdd_bridge_error_free(&bridge_error);
 		return DuckDBError;
@@ -544,7 +573,7 @@ static duckdb_state pdo_duckdb_open_instance(pdo_duckdb_db_handle *H, const char
 	 * still running in another thread. */
 	pdo_duckdb_lifecycle_lock(instance);
 	state = duckdb_get_or_create_from_cache(pdo_duckdb_cache, path, &H->db, config, error);
-	if (state == DuckDBSuccess && pdd_bridge_filesystem_refresh(H->db, &bridge_error) != PDD_BRIDGE_OK) {
+	if (state == DuckDBSuccess && pdd_bridge_filesystem_refresh(H->db, NULL, &bridge_error) != PDD_BRIDGE_OK) {
 		duckdb_close(&H->db);
 		if (*error) {
 			duckdb_free(*error);
@@ -2184,18 +2213,22 @@ static bool pdo_duckdb_admit_loaded_extensions(pdo_duckdb_db_handle *H, duckdb_c
  *    unloaded, so the profile alone would leave its network access open.
  * 2. Neutralize instance writers and OnSet re-allowlist inputs (empty temp,
  *    out-of-basedir ATTACHes) while external access is still on.
- * 3. Clear allowlists before flipping enable_external_access: DuckDB refuses
+ * 3. Apply open_basedir to the files DuckDB opens itself, now that it has let
+ *    go of everything outside.
+ * 4. Clear allowlists before flipping enable_external_access: DuckDB refuses
  *    allowed_directories/allowed_paths changes after external access is off, but
  *    pre-existing allowlists remain effective.
- * 4. enable_external_access=false runs DuckDB's OnSet (empty temp seeds nothing).
- * 5. lock_configuration last so none of the above can be undone.
- * 6. Refuse if the allowlists that step 4 rebuilt reach outside open_basedir. */
+ * 5. enable_external_access=false runs DuckDB's OnSet (empty temp seeds nothing).
+ * 6. lock_configuration last so none of the above can be undone.
+ * 7. Refuse if the allowlists that step 5 rebuilt reach outside open_basedir. */
 static bool pdo_duckdb_apply_instance_sandbox(pdo_duckdb_db_handle *H, duckdb_connection inspect)
 {
 	size_t i;
 	pdo_duckdb_db_handle *member;
 	bool local_ok = true;
 	pdd_bridge_error error = {0};
+	pdd_bridge_status restricted;
+	zend_string *roots;
 
 	/* Sinks belong to individual ClientContexts, but the configuration lock
 	 * belongs to their shared DatabaseInstance. Attempt every local sink even
@@ -2227,6 +2260,16 @@ static bool pdo_duckdb_apply_instance_sandbox(pdo_duckdb_db_handle *H, duckdb_co
 		pdo_duckdb_refuse_sandbox(H, "Unable to detach databases outside open_basedir");
 		return false;
 	}
+	/* Only reached from enforce_sandbox, which has checked that open_basedir is
+	 * non-empty. */
+	roots = pdo_duckdb_basedir_roots();
+	restricted = pdd_bridge_filesystem_refresh(H->db, ZSTR_VAL(roots), &error);
+	zend_string_release(roots);
+	pdd_bridge_error_free(&error);
+	if (restricted != PDD_BRIDGE_OK) {
+		pdo_duckdb_refuse_sandbox(H, "Unable to apply open_basedir to the database files");
+		return false;
+	}
 	for (i = 0; i < sizeof(pdo_duckdb_profile_post_detach) / sizeof(pdo_duckdb_profile_post_detach[0]); i++) {
 		if (!pdo_duckdb_query_ok(inspect, pdo_duckdb_profile_post_detach[i])) {
 			pdo_duckdb_refuse_sandbox(H, "Unable to lock the shared open_basedir sandbox");
@@ -2238,8 +2281,6 @@ static bool pdo_duckdb_apply_instance_sandbox(pdo_duckdb_db_handle *H, duckdb_co
 		return false;
 	}
 	H->instance->external_access_disabled = true;
-	/* Only reached from enforce_sandbox, which has checked that open_basedir is
-	 * non-empty. */
 	H->instance->sandbox_basedir = strdup(PG(open_basedir));
 	if (!H->instance->sandbox_basedir) {
 		pdo_duckdb_refuse_sandbox(H, "Unable to record the shared open_basedir sandbox");

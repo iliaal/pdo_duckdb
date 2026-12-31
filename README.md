@@ -190,13 +190,9 @@ When `open_basedir` is set, external file access stays disabled whatever you
 pass. The driver also rejects path/security-sensitive DuckDB settings such as
 `allowed_directories`, `allowed_paths`, `allowed_configs`, `temp_directory`,
 `extension_directory`, and extension auto-install/load knobs, and locks DuckDB
-configuration after applying the sandbox profile. DuckDB has no
-descriptor-based open API, so the database-file path check and DuckDB's open
-are separate filesystem operations. For file-backed databases, keep every
-writable path component below trusted, non-writable directory ancestry so an
-attacker can't swap in a file or symlink between the check and the open. The
-same applies to the `.wal` files DuckDB creates next to the database while it
-is open.
+configuration after applying the sandbox profile. The files DuckDB keeps for a
+database are checked each time it uses them, with limits that depend on the
+platform; see [`open_basedir`](#open_basedir).
 
 ## 🛠️ Bulk insert (Appender)
 
@@ -426,6 +422,29 @@ handle exists, the driver clears DuckDB path allowlists before disabling
 external access and locks the connection configuration. You can still load an
 extension compiled into DuckDB, such as `LOAD json`; the sandbox blocks
 extension files and downloads.
+
+DuckDB also opens files itself: the database, and the `.wal`,
+`.wal.checkpoint` and `.wal.recovery` files next to it. The driver checks
+where their paths lead at every open, creation, rename and removal, for as long
+as the database is open. A write that would leave `open_basedir` through a
+symbolic link fails, even when the link was created after the database was
+opened. How firm this is depends on the platform:
+
+- Linux with `/proc` mounted: DuckDB works on the exact file or directory that
+  was checked, so a link swapped in afterwards has no effect.
+- macOS, and Linux without `/proc` (some chroots): a link that exists when
+  DuckDB uses the path is refused. One swapped in between the check and the use
+  is not.
+- Windows: only the check when the database is opened. Links created later are
+  followed.
+
+Where links can still be swapped in, keep the database in a directory that
+untrusted code can't write to. On every platform, `open_basedir` doesn't cover
+hard links, or files DuckDB already held open when you tightened it. DuckDB
+can't create one of these files through a link whose target doesn't exist, even
+a target inside `open_basedir`. No temporary directory is used under
+`open_basedir`, so queries that would spill to disk fail when they run out of
+memory.
 
 Tightening `open_basedir` on an open handle also switches DuckDB logging to
 in-memory storage (`logging_storage='memory'`), on every DuckDB version. If the

@@ -2,6 +2,9 @@
 
 #include "duckdb/common/local_file_system.hpp"
 #include "duckdb/main/capi/capi_internal.hpp"
+#if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
+#include "duckdb/common/memory_mapped_file.hpp"
+#endif
 
 #include <chrono>
 #include <condition_variable>
@@ -9,6 +12,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <random>
@@ -91,8 +95,8 @@ struct Database {
 						"Cannot set access mode");
 			}
 			pdd_bridge_error error = {};
-			checked(pdd_bridge_filesystem_install(config.handle, &error), error);
-			checked(pdd_bridge_filesystem_install(config.handle, &error), error);
+			checked(pdd_bridge_filesystem_install(config.handle, nullptr, &error), error);
+			checked(pdd_bridge_filesystem_install(config.handle, nullptr, &error), error);
 			char *open_error = nullptr;
 			auto status = duckdb_get_or_create_from_cache(cache.handle, path.u8string().c_str(), &handle, config.handle,
 														  &open_error);
@@ -101,7 +105,7 @@ struct Database {
 			if (status != DuckDBSuccess) {
 				throw std::runtime_error(message);
 			}
-			checked(pdd_bridge_filesystem_refresh(handle, &error), error);
+			checked(pdd_bridge_filesystem_refresh(handle, nullptr, &error), error);
 			require(duckdb_connect(handle, &connection) == DuckDBSuccess, "Cannot connect");
 		} catch (...) {
 			duckdb_disconnect(&connection);
@@ -309,6 +313,76 @@ void failed_attach_does_not_poison_opens() {
 }
 #endif
 
+#ifndef _WIN32
+void restricted_files() {
+	using Flags = duckdb::FileOpenFlags;
+	Directory directory;
+	const auto root = std::filesystem::canonical(directory.path);
+	const auto in = root / "in", out = root / "out";
+	std::filesystem::create_directory(in);
+	std::filesystem::create_directory(out);
+	Cache cache;
+	Database database(cache, in / "data.duckdb");
+	const std::string roots = in.string() + '\0';
+	pdd_bridge_error error = {};
+	checked(pdd_bridge_filesystem_refresh(database.handle, roots.c_str(), &error), error);
+	auto &wrapper = *reinterpret_cast<duckdb::DatabaseWrapper *>(database.handle);
+	auto &files = *duckdb::DBConfig::GetConfig(*wrapper.database->instance).file_system;
+
+	query(database, "SET temp_directory=" + quote(in / "spill") + "; SET threads=1; SET memory_limit='20MB'");
+	query(database, "CREATE TEMP TABLE spilled AS SELECT range AS i, hash(range) AS h FROM range(3000000)");
+	require(scalar(database, "SELECT count(*) FROM duckdb_temporary_files()") > 0, "Nothing was spilled to disk");
+	require(scalar(database, "SELECT count(DISTINCT i) FROM spilled") == 3000000, "Spilled rows were lost");
+	query(database, "DROP TABLE spilled; CHECKPOINT");
+
+	const auto outside = out / "file", link = in / "link", dangling = in / "dangling", linked = in / "linked";
+	std::ofstream(outside) << "outside";
+	std::filesystem::create_symlink(outside, link);
+	std::filesystem::create_symlink(out / "missing", dangling);
+	std::filesystem::create_directory_symlink(out, linked);
+	const std::string own = in / "own", moved = in / "moved";
+	const Flags create(Flags::FILE_FLAGS_WRITE | Flags::FILE_FLAGS_FILE_CREATE);
+	const Flags overwrite(Flags::FILE_FLAGS_WRITE | Flags::FILE_FLAGS_FILE_CREATE_NEW);
+	const Flags exclusive(Flags::FILE_FLAGS_WRITE | Flags::FILE_FLAGS_FILE_CREATE | Flags::FILE_FLAGS_EXCLUSIVE_CREATE |
+						  Flags::FILE_FLAGS_NULL_IF_EXISTS);
+
+	auto handle = files.OpenFile(own, overwrite);
+	require(handle->GetPath() == own, "A checked file does not report its own path");
+	handle.reset();
+	require(!files.OpenFile(own, exclusive), "An exclusive create opened an existing file");
+
+	auto denied = [](const char *operation, const std::function<void()> &run) {
+		try {
+			run();
+		} catch (const std::exception &exception) {
+			require(std::string(exception.what()).find("open_basedir prohibits") != std::string::npos, exception.what());
+			return;
+		}
+		throw std::runtime_error(std::string("Reached a file outside open_basedir: ") + operation);
+	};
+	denied("read", [&] { files.OpenFile(link.string(), Flags(Flags::FILE_FLAGS_READ)); });
+	denied("write", [&] { files.OpenFile(link.string(), create); });
+	denied("truncate", [&] { files.OpenFile(link.string(), overwrite); });
+	denied("create", [&] { files.OpenFile(dangling.string(), create); });
+	denied("create in a linked directory", [&] { files.OpenFile((linked / "missing").string(), create); });
+	denied("remove", [&] { files.RemoveFile((linked / "file").string()); });
+	denied("move onto", [&] { files.MoveFile(own, (linked / "file").string()); });
+	denied("move away", [&] { files.MoveFile((linked / "file").string(), moved); });
+#if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
+	const Flags map(Flags::FILE_FLAGS_READ | Flags::FILE_FLAGS_WRITE | Flags::FILE_FLAGS_FILE_CREATE);
+	denied("map", [&] { files.MemoryMapFile(link.string(), map, duckdb::MMapOptions()); });
+#endif
+
+	files.MoveFile(own, link.string());
+	require(!std::filesystem::is_symlink(link), "A move followed the link it replaced");
+	files.RemoveFile(dangling.string());
+	require(!std::filesystem::is_symlink(dangling), "A link inside open_basedir was not removed");
+	std::string content;
+	std::ifstream(outside) >> content;
+	require(content == "outside" && !std::filesystem::exists(out / "missing"), "A file outside open_basedir changed");
+}
+#endif
+
 struct PausedOpen {
 	std::mutex mutex;
 	std::condition_variable condition;
@@ -470,6 +544,7 @@ int main() {
 		replacement(false);
 		replacement(true);
 		failed_attach_does_not_poison_opens();
+		restricted_files();
 #else
 		std::puts("filesystem: live rename/replacement cases not executed on Windows");
 #endif

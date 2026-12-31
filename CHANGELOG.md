@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With `open_basedir` set, a database is refused when one of the
   `.wal`, `.wal.checkpoint` or `.wal.recovery` files next to it is a link
   that leaves the allowed directories.
+- With `open_basedir` set, DuckDB no longer follows a link out of the allowed
+  directories when it opens, creates, renames or removes one of its database
+  files, even if the link was created after the database was opened. On Linux
+  with `/proc` mounted this also holds against a link swapped in during the
+  operation; on macOS, and on Linux without `/proc`, it does not. Windows is
+  not covered: there only the check at open applies.
 
 ### Performance
 
