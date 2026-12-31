@@ -36,6 +36,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   names used 18.1% less peak memory and JSON objects 14.5% less. The seven
   alternating process pairs used PHP 8.4.28, DuckDB 2.0.1, and AMD EPYC 9V74
   Linux x86-64; serialized results match. Default string rendering is unchanged.
+- Native structured fetches reuse the two most recent byte-identical 8–64 byte
+  strings within each flat, unaliased VARCHAR or BLOB LIST or fixed ARRAY of
+  at least eight elements. Querying and fetching 4,099 synthetic shipment rows
+  with 32 nullable status or binary readings reduced incremental peak PHP heap
+  by 53.5% for grouped statuses (11,147,840 to 5,181,152 bytes), 53.8% for
+  alternating statuses, and 52.0% for alternating BLOBs. Three-value cycles,
+  unique values and short-list controls used the same memory; CPU timings
+  were noisy. PHP 8.4.28, DuckDB 2.0.1, AMD EPYC 9V74 Linux x86-64, one thread,
+  seven alternating process pairs. Values and default text rendering are unchanged.
 
 ## [0.10.2] - 2026-12-28
 

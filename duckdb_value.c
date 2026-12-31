@@ -675,14 +675,34 @@ static zend_result pdo_duckdb_value_native_impl(pdo_duckdb_value_context *contex
 			if (pdd_bridge_value_flat_string_data(child, &data)) {
 				if (pdo_duckdb_value_depth(context, depth + 1) == FAILURE) return FAILURE;
 				uint64_t *child_validity = duckdb_vector_get_validity(child);
+				/* Borrow two recent strings from this payload, which owns them
+				 * until the collection is returned or destroyed on failure. */
+				zend_string *recent[2] = {NULL, NULL};
 				for (idx_t i = 0; i < count; i++) {
 					idx_t index = offset + i;
 					if (child_validity && !duckdb_validity_row_is_valid(child_validity, index)) {
 						ZVAL_NULL(&frame->item);
 					} else {
 						duckdb_string_t text = ((const duckdb_string_t *)data)[index];
-						if (pdo_duckdb_value_set_string(&frame->item, duckdb_string_t_data(&text),
-								duckdb_string_t_length(text)) == FAILURE) return FAILURE;
+						const char *bytes = duckdb_string_t_data(&text);
+						size_t length = duckdb_string_t_length(text);
+						if (count >= 8 && length >= 8 && length <= 64) {
+							if (recent[0] && ZSTR_LEN(recent[0]) == length &&
+									memcmp(ZSTR_VAL(recent[0]), bytes, length) == 0) {
+								ZVAL_STR_COPY(&frame->item, recent[0]);
+							} else if (recent[1] && ZSTR_LEN(recent[1]) == length &&
+									memcmp(ZSTR_VAL(recent[1]), bytes, length) == 0) {
+								ZVAL_STR_COPY(&frame->item, recent[1]);
+								recent[1] = recent[0];
+								recent[0] = Z_STR(frame->item);
+							} else {
+								if (pdo_duckdb_value_set_string(&frame->item, bytes, length) == FAILURE) return FAILURE;
+								recent[1] = recent[0];
+								recent[0] = Z_STR(frame->item);
+							}
+						} else if (pdo_duckdb_value_set_string(&frame->item, bytes, length) == FAILURE) {
+							return FAILURE;
+						}
 					}
 					pdo_duckdb_value_append(out, &frame->item);
 					if (pdo_duckdb_value_has_oom()) return FAILURE;
