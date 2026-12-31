@@ -9,7 +9,7 @@ if (PHP_OS_FAMILY === 'Windows' || !function_exists('symlink')) die('skip symbol
 ?>
 --FILE--
 <?php
-$root = __DIR__ . '/274_side_files';
+$root = __DIR__ . '/279_side_files';
 mkdir($root);
 mkdir("$root/in");
 mkdir("$root/out");
@@ -49,7 +49,7 @@ foreach (['log', 'alias', 'recovery', 'inside'] as $name) {
 ?>
 --CLEAN--
 <?php
-$root = __DIR__ . '/274_side_files';
+$root = __DIR__ . '/279_side_files';
 foreach (['in', 'out'] as $dir) {
     foreach (glob("$root/$dir/*") as $file) {
         unlink($file);

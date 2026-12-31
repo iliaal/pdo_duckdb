@@ -913,6 +913,9 @@ static int pdo_duckdb_stmt_execute(pdo_stmt_t *stmt)
 			status = pdd_bridge_result_info(S->bridge_result, &columns, &rows_changed,
 				&streaming, &bridge_error);
 		}
+		if (status != PDD_BRIDGE_OK) {
+			pdo_duckdb_sync_failed_transaction(stmt->dbh);
+		}
 		pdo_duckdb_instance_unlock(S->H);
 		zend_string_release(expanded);
 		if (status != PDD_BRIDGE_OK) {
@@ -942,6 +945,7 @@ static int pdo_duckdb_stmt_execute(pdo_stmt_t *stmt)
 			error = pdo_duckdb_stmt_copy_error_locked(S, &pending, message);
 			duckdb_destroy_pending(&pending);
 			duckdb_destroy_result(&S->result);
+			pdo_duckdb_sync_failed_transaction(stmt->dbh);
 			pdo_duckdb_instance_unlock(S->H);
 			pdo_duckdb_error_stmt_code(stmt, error_code, ZSTR_VAL(error));
 			zend_string_release(error);

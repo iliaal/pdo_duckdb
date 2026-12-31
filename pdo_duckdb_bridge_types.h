@@ -78,6 +78,10 @@ bool pdd_bridge_value_flat_string(duckdb_vector vector, idx_t row, const char **
 bool pdd_bridge_value_flat_string_data(duckdb_vector vector, const void **out);
 /* Borrow flat, unaliased UUID, wide integer or temporal storage for scalar string formatting. */
 duckdb_type pdd_bridge_value_flat_formatted_data(duckdb_vector vector, const void **out);
+/* Borrow flat unaliased ENUM indices and their flat dictionary labels for
+ * the vector's lifetime. Returns the unsigned physical index type. */
+duckdb_type pdd_bridge_value_flat_enum_data(duckdb_vector vector, const void **indices,
+                                           const void **labels, idx_t *size);
 /* Borrow flat, unaliased DECIMAL storage with valid precision and scale. */
 bool pdd_bridge_value_flat_decimal_data(duckdb_vector vector, const void **out);
 /* MAP children are entry STRUCTs (key, value); UNION children are its numeric tag and active value. */

@@ -672,6 +672,34 @@ static zend_result pdo_duckdb_value_native_impl(pdo_duckdb_value_context *contex
 				pdo_duckdb_value_frame_clear(leaf);
 				return SUCCESS;
 			}
+			const void *enum_labels;
+			idx_t enum_size;
+			duckdb_type enum_storage = pdd_bridge_value_flat_enum_data(child, &data, &enum_labels, &enum_size);
+			if (enum_storage != DUCKDB_TYPE_INVALID) {
+				if (pdo_duckdb_value_depth(context, depth + 1) == FAILURE) return FAILURE;
+				uint64_t *child_validity = duckdb_vector_get_validity(child);
+				for (idx_t i = 0; i < count; i++) {
+					idx_t index = offset + i;
+					if (child_validity && !duckdb_validity_row_is_valid(child_validity, index)) {
+						ZVAL_NULL(&frame->item);
+					} else {
+						idx_t label = enum_storage == DUCKDB_TYPE_UTINYINT ? ((const uint8_t *)data)[index]
+							: enum_storage == DUCKDB_TYPE_USMALLINT ? ((const uint16_t *)data)[index]
+							: ((const uint32_t *)data)[index];
+						if (label >= enum_size) {
+							if (pdo_duckdb_value_native_at(context, child, index, child_count,
+									depth + 1, &frame->item) == FAILURE) return FAILURE;
+						} else {
+							duckdb_string_t text = ((const duckdb_string_t *)enum_labels)[label];
+							if (pdo_duckdb_value_set_string(&frame->item, duckdb_string_t_data(&text),
+									duckdb_string_t_length(text)) == FAILURE) return FAILURE;
+						}
+					}
+					pdo_duckdb_value_append(out, &frame->item);
+					if (pdo_duckdb_value_has_oom()) return FAILURE;
+				}
+				return SUCCESS;
+			}
 			if (pdd_bridge_value_flat_string_data(child, &data)) {
 				if (pdo_duckdb_value_depth(context, depth + 1) == FAILURE) return FAILURE;
 				uint64_t *child_validity = duckdb_vector_get_validity(child);

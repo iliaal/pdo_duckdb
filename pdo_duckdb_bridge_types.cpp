@@ -692,6 +692,36 @@ duckdb_type pdd_bridge_value_flat_formatted_data(duckdb_vector vector, const voi
     }
 }
 
+duckdb_type pdd_bridge_value_flat_enum_data(duckdb_vector vector, const void **indices,
+                                           const void **labels, idx_t *size) {
+    *indices = nullptr;
+    *labels = nullptr;
+    *size = 0;
+    const auto &v = *reinterpret_cast<const duckdb::Vector *>(vector);
+    if (v.GetVectorType() != duckdb::VectorType::FLAT_VECTOR) return DUCKDB_TYPE_INVALID;
+    const auto &type = v.GetType();
+    if (type.id() != duckdb::LogicalTypeId::ENUM || type.HasAlias()) return DUCKDB_TYPE_INVALID;
+    try {
+        duckdb_type storage;
+        switch (type.InternalType()) {
+            case duckdb::PhysicalType::UINT8: storage = DUCKDB_TYPE_UTINYINT; break;
+            case duckdb::PhysicalType::UINT16: storage = DUCKDB_TYPE_USMALLINT; break;
+            case duckdb::PhysicalType::UINT32: storage = DUCKDB_TYPE_UINTEGER; break;
+            default: return DUCKDB_TYPE_INVALID;
+        }
+        const auto &dictionary = duckdb::EnumType::GetValuesInsertOrder(type);
+        // A null validity mask means no nulls on both supported engine generations.
+        if (dictionary.GetVectorType() != duckdb::VectorType::FLAT_VECTOR ||
+            duckdb::FlatVector::Validity(dictionary).GetData() != nullptr) return DUCKDB_TYPE_INVALID;
+        *size = duckdb::EnumType::GetSize(type);
+        *labels = duckdb::FlatVector::GetData<duckdb::string_t>(dictionary);
+        *indices = duckdb_vector_get_data(vector);
+        return storage;
+    } catch (...) {
+        return DUCKDB_TYPE_INVALID;
+    }
+}
+
 bool pdd_bridge_value_flat_decimal_data(duckdb_vector vector, const void **out) {
     *out = nullptr;
     const auto &v = *reinterpret_cast<const duckdb::Vector *>(vector);

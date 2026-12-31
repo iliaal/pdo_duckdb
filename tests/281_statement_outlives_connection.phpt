@@ -10,7 +10,7 @@ zend.enable_gc=1
 // The cycle collector and request shutdown can free the PDO object, and its
 // connection, before a statement that still belongs to it. The statement's
 // result must be gone by then, and its destructor must not use the connection.
-$dir = __DIR__ . '/276_work';
+$dir = __DIR__ . '/281_work';
 @mkdir($dir);
 $path = $dir . '/gc.duckdb';
 
@@ -66,7 +66,7 @@ echo "done\n";
 ?>
 --CLEAN--
 <?php
-$dir = __DIR__ . '/276_work';
+$dir = __DIR__ . '/281_work';
 foreach (glob($dir . '/*') ?: [] as $f) {
     @unlink($f);
 }

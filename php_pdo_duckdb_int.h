@@ -260,6 +260,9 @@ const char *pdo_duckdb_sandbox_error(pdo_duckdb_db_handle *H);
  * outside beginTransaction()/commit()/rollBack(). */
 void pdo_duckdb_apply_transaction_effect(pdo_dbh_t *dbh,
 	pdo_duckdb_transaction_effect effect);
+/* A failed COMMIT still ends DuckDB's transaction, so PDO's flag has to follow
+ * the connection after a failed statement. The caller holds the instance lock. */
+void pdo_duckdb_sync_failed_transaction(pdo_dbh_t *dbh);
 
 /* persistent must match how errmsg was allocated (dbh vs stmt). */
 void pdo_duckdb_clear_einfo(pdo_duckdb_error_info *einfo, bool persistent);

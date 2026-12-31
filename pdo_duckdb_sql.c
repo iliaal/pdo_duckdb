@@ -42,6 +42,19 @@ static size_t pdo_duckdb_sql_space_length(const char *text, size_t length)
 	return 0;
 }
 
+/* The high bytes that make up an identifier also spell the Unicode spaces. */
+static bool pdo_duckdb_sql_at_space(const char *text, size_t length)
+{
+	return (unsigned char)*text >= 0x80 && pdo_duckdb_sql_space_length(text, length);
+}
+
+static bool pdo_duckdb_sql_follows_identifier(const char *text, size_t pos)
+{
+	return pos && pdo_duckdb_sql_identifier_continue((unsigned char)text[pos - 1]) &&
+		!(pos >= 2 && pdo_duckdb_sql_space_length(text + pos - 2, 2) == 2) &&
+		!(pos >= 3 && pdo_duckdb_sql_space_length(text + pos - 3, 3) == 3);
+}
+
 static size_t pdo_duckdb_sql_skip_string(const char *sql, size_t length,
 	size_t start, unsigned char quote, bool escapes)
 {
@@ -369,7 +382,8 @@ pdo_duckdb_sql_plan *pdo_duckdb_sql_plan_create(zend_string *sql, bool legacy_pa
 			}
 		} else if (pdo_duckdb_sql_identifier_start(c)) {
 			size_t start = pos++;
-			while (pos < length && pdo_duckdb_sql_identifier_continue((unsigned char)text[pos])) {
+			while (pos < length && pdo_duckdb_sql_identifier_continue((unsigned char)text[pos]) &&
+					!pdo_duckdb_sql_at_space(text + pos, length - pos)) {
 				pos++;
 			}
 			if (!seen_token && pos - start == sizeof("ATTACH") - 1 &&
@@ -382,7 +396,7 @@ pdo_duckdb_sql_plan *pdo_duckdb_sql_plan_create(zend_string *sql, bool legacy_pa
 			} while (pos < length && text[pos] == ':');
 		} else if (c == ':' && pos + 1 < length &&
 				pdo_duckdb_sql_parameter_char((unsigned char)text[pos + 1]) &&
-				(pos == 0 || !pdo_duckdb_sql_identifier_continue((unsigned char)text[pos - 1]))) {
+				!pdo_duckdb_sql_follows_identifier(text, pos)) {
 			size_t start = pos++;
 			while (pos < length && pdo_duckdb_sql_parameter_char((unsigned char)text[pos])) {
 				pos++;

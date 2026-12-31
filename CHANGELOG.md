@@ -21,9 +21,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `PDOStatement` freed after its `PDO` object, by the cycle collector or at
   request shutdown, no longer uses the closed connection. Closing the
   connection now releases the results and prepared statements that remain.
+- A failed `COMMIT` no longer leaves `inTransaction()` true. DuckDB ends the
+  transaction when a commit fails, for example on a primary key conflict with
+  another connection, but the handle kept reporting it: `rollBack()` failed and
+  `beginTransaction()` threw "There is already an active transaction".
+- Unicode spaces such as a no-break space, U+3000 or a BOM separate SQL tokens
+  in the placeholder scanner. A `:name` written directly after one was not read
+  as a placeholder, and one after a keyword was taken as part of it, so a `?` or
+  `:name` inside a following `E'...'` or `$$...$$` literal was rewritten.
 
 ### Performance
 
+- Native structured fetches of nonempty `LIST` and fixed `ARRAY` values with
+  flat, unaliased `ENUM` leaves and flat, valid dictionaries borrow the index
+  and label storage once. Querying and fetching 4,099 generated shipment rows
+  with 32 nullable status labels used 78.9% less CPU for anonymous enum lists,
+  77.4% for fixed arrays and 76.7% for named enum lists (median paired
+  reductions over seven alternating process pairs, PHP 8.4.28, DuckDB 2.0.1,
+  one thread, AMD EPYC 9V74 Linux x86-64). Four-element lists also improved;
+  integer/VARCHAR controls were noisy, output and peak PHP heap unchanged.
+  Default text rendering, scalar and non-flat/aliased leaves keep existing paths.
 - Native structured fetches of nonempty `LIST` and fixed `ARRAY` values
   with flat, unaliased `BIT` leaves reuse the scalar formatter and avoid a
   logical-type lookup for every non-null element. On 4,099 generated shipment

@@ -11,7 +11,7 @@ if (PHP_OS_FAMILY === 'Windows' || !function_exists('symlink') || !function_exis
 ?>
 --FILE--
 <?php
-$root = __DIR__ . '/275_links_after_open';
+$root = __DIR__ . '/280_links_after_open';
 mkdir($root);
 mkdir("$root/out");
 mkdir("$root/in");
@@ -68,7 +68,7 @@ echo 'rows=', $db->query('SELECT count(*) FROM t')->fetchColumn(), "\n";
 ?>
 --CLEAN--
 <?php
-$root = __DIR__ . '/275_links_after_open';
+$root = __DIR__ . '/280_links_after_open';
 foreach (['in/swapped', 'basedir'] as $link) {
     if (is_link("$root/$link")) {
         unlink("$root/$link");
