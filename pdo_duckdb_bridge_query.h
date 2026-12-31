@@ -55,6 +55,9 @@ pdd_bridge_status pdd_bridge_query_classify(duckdb_connection connection, const 
 	pdd_bridge_sql_info *info, pdd_bridge_error *error);
 pdd_bridge_status pdd_bridge_connection_is_remote(duckdb_connection connection, bool *connected,
 	pdd_bridge_error *error);
+/* Whether a transaction is still open, read without executing SQL. */
+pdd_bridge_status pdd_bridge_connection_in_transaction(duckdb_connection connection, bool *active,
+	pdd_bridge_error *error);
 /* Instance-wide catalog state, read without executing SQL; includes uncommitted attachments. */
 pdd_bridge_status pdd_bridge_connection_has_remote_catalogs(duckdb_connection connection, bool *attached,
 	pdd_bridge_error *error);

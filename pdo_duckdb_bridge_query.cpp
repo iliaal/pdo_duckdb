@@ -554,6 +554,23 @@ extern "C" pdd_bridge_status pdd_bridge_connection_is_remote(duckdb_connection h
 	});
 }
 
+extern "C" pdd_bridge_status pdd_bridge_connection_in_transaction(duckdb_connection handle, bool *active,
+	pdd_bridge_error *error) {
+	if (active) {
+		*active = false;
+	}
+	return pdd_bridge::guard(error, [&] {
+		pdd_bridge::require(active != nullptr, "Transaction status output must not be NULL");
+		auto &conn = connection(handle);
+#if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
+		// The transaction of a CONNECTed session lives on the server.
+		*active = conn.context->IsConnected() || conn.context->HasActiveTransaction();
+#else
+		*active = conn.context->transaction.HasActiveTransaction();
+#endif
+	});
+}
+
 extern "C" pdd_bridge_status pdd_bridge_connection_has_remote_catalogs(duckdb_connection handle, bool *attached,
 	pdd_bridge_error *error) {
 	if (attached) {

@@ -982,6 +982,21 @@ void pdo_duckdb_apply_transaction_effect(pdo_dbh_t *dbh,
 	}
 }
 
+void pdo_duckdb_sync_failed_transaction(pdo_dbh_t *dbh)
+{
+	pdo_duckdb_db_handle *H = (pdo_duckdb_db_handle *)dbh->driver_data;
+	pdd_bridge_error error = {0};
+	bool active = true;
+
+	if (!dbh->in_txn) {
+		return;
+	}
+	if (pdd_bridge_connection_in_transaction(H->conn, &active, &error) == PDD_BRIDGE_OK && !active) {
+		dbh->in_txn = false;
+	}
+	pdd_bridge_error_free(&error);
+}
+
 static bool pdo_duckdb_ascii_keyword(const char *token, size_t len, const char *keyword)
 {
 	size_t i;
@@ -1401,6 +1416,7 @@ static zend_long pdo_duckdb_exec_transaction_multi(pdo_dbh_t *dbh,
 				duckdb_result_error(&result), &prepared, &result, &extracted);
 			duckdb_destroy_result(&result);
 			duckdb_destroy_prepare(&prepared);
+			pdo_duckdb_sync_failed_transaction(dbh);
 			pdo_duckdb_instance_unlock(H);
 			pdo_duckdb_error(dbh, ZSTR_VAL(error));
 			zend_string_release(error);
@@ -1440,12 +1456,15 @@ static zend_long pdo_duckdb_exec_bridge_locked(pdo_dbh_t *dbh, const zend_string
 	pdd_bridge_status status = pdd_bridge_exec_batch(H->conn, ZSTR_VAL(sql), ZSTR_LEN(sql),
 		force_last_count, &info, &error);
 
-	pdo_duckdb_instance_unlock(H);
 	if (info.last_transaction_effect == PDD_BRIDGE_TRANSACTION_BEGIN) {
 		pdo_duckdb_apply_transaction_effect(dbh, PDO_DUCKDB_TRANSACTION_OPEN);
 	} else if (info.last_transaction_effect == PDD_BRIDGE_TRANSACTION_END) {
 		pdo_duckdb_apply_transaction_effect(dbh, PDO_DUCKDB_TRANSACTION_CLOSE);
 	}
+	if (status != PDD_BRIDGE_OK) {
+		pdo_duckdb_sync_failed_transaction(dbh);
+	}
+	pdo_duckdb_instance_unlock(H);
 	if (status != PDD_BRIDGE_OK) {
 		return pdo_duckdb_exec_bridge_error(dbh, &error,
 			force_last_count && (info.parse_failed || info.prepare_failed));
@@ -1557,6 +1576,7 @@ static zend_long duckdb_handle_doer(pdo_dbh_t *dbh, const zend_string *sql)
 		zend_string *error = pdo_duckdb_native_error_copy_locked(H,
 			duckdb_result_error(&result), NULL, &result, NULL);
 		duckdb_destroy_result(&result);
+		pdo_duckdb_sync_failed_transaction(dbh);
 		pdo_duckdb_instance_unlock(H);
 		pdo_duckdb_error(dbh, ZSTR_VAL(error));
 		zend_string_release(error);
@@ -1606,6 +1626,7 @@ static bool duckdb_simple_exec(pdo_dbh_t *dbh, const char *sql)
 		zend_string *error = pdo_duckdb_native_error_copy_locked(H,
 			duckdb_result_error(&result), NULL, &result, NULL);
 		duckdb_destroy_result(&result);
+		pdo_duckdb_sync_failed_transaction(dbh);
 		pdo_duckdb_instance_unlock(H);
 		pdo_duckdb_error(dbh, ZSTR_VAL(error));
 		zend_string_release(error);

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A failed `COMMIT` no longer leaves `inTransaction()` true. DuckDB ends the
+  transaction when a commit fails, for example on a primary key conflict with
+  another connection, but the handle kept reporting it: `rollBack()` failed and
+  `beginTransaction()` threw "There is already an active transaction".
+
 ### Performance
 
 - Native structured fetches of nonempty `LIST` and fixed `ARRAY` values with
