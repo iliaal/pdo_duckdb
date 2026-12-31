@@ -90,6 +90,10 @@ typedef struct _pdo_duckdb_db_handle {
 	 * disconnecting: GC and request shutdown can free the PDO object before
 	 * an appender that still references it. */
 	struct _pdo_duckdb_appender *appenders;
+	/* Statements of a non-persistent handle, which the closer releases for the
+	 * same reason. A persistent handle outlives them all, and must not keep
+	 * pointers into request memory. */
+	struct _pdo_duckdb_stmt *statements;
 } pdo_duckdb_db_handle;
 
 typedef struct _pdo_duckdb_nested_render_type {
@@ -131,8 +135,11 @@ typedef enum {
 	PDO_DUCKDB_TRANSACTION_CLOSE
 } pdo_duckdb_transaction_effect;
 
-typedef struct {
+typedef struct _pdo_duckdb_stmt {
+	/* NULL once the closer released the statement's native state */
 	pdo_duckdb_db_handle *H;
+	struct _pdo_duckdb_stmt *prev_live;
+	struct _pdo_duckdb_stmt *next_live;
 	duckdb_prepared_statement prepared;
 	duckdb_result result;
 	pdo_duckdb_sql_plan *sql_plan;
@@ -181,6 +188,8 @@ typedef struct {
 
 extern const pdo_driver_t pdo_duckdb_driver;
 extern const struct pdo_stmt_methods duckdb_stmt_methods;
+void pdo_duckdb_stmt_link(pdo_duckdb_stmt *S, pdo_duckdb_db_handle *H);
+void pdo_duckdb_statements_release(pdo_duckdb_db_handle *H);
 
 typedef struct _pdo_duckdb_appender {
 	duckdb_appender appender;

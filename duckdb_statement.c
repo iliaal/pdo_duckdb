@@ -754,10 +754,42 @@ static void pdo_duckdb_stmt_clear_expanded_bindings(pdo_duckdb_stmt *S)
 	}
 }
 
-static int pdo_duckdb_stmt_dtor(pdo_stmt_t *stmt)
+void pdo_duckdb_stmt_link(pdo_duckdb_stmt *S, pdo_duckdb_db_handle *H)
 {
-	pdo_duckdb_stmt *S = (pdo_duckdb_stmt *)stmt->driver_data;
+	S->H = H;
+	if (H->persistent) {
+		return;
+	}
+	S->next_live = H->statements;
+	if (H->statements) {
+		H->statements->prev_live = S;
+	}
+	H->statements = S;
+}
 
+static void pdo_duckdb_stmt_unlink(pdo_duckdb_stmt *S)
+{
+	if (!S->H || S->H->persistent) {
+		return;
+	}
+	if (S->prev_live) {
+		S->prev_live->next_live = S->next_live;
+	} else {
+		S->H->statements = S->next_live;
+	}
+	if (S->next_live) {
+		S->next_live->prev_live = S->prev_live;
+	}
+	S->prev_live = NULL;
+	S->next_live = NULL;
+	S->H = NULL;
+}
+
+/* Runs from the statement's destructor, or from the driver's closer when GC or
+ * request shutdown frees the PDO object first; a statement released by the
+ * closer has no native state left. */
+static void pdo_duckdb_stmt_release_native(pdo_duckdb_stmt *S)
+{
 	pdo_duckdb_stmt_reset_result(S);
 	if (S->prepared) {
 		pdo_duckdb_native_cleanup_enter(S->H);
@@ -765,6 +797,21 @@ static int pdo_duckdb_stmt_dtor(pdo_stmt_t *stmt)
 		pdo_duckdb_instance_unlock(S->H);
 		S->prepared = NULL;
 	}
+	pdo_duckdb_stmt_unlink(S);
+}
+
+void pdo_duckdb_statements_release(pdo_duckdb_db_handle *H)
+{
+	while (H->statements) {
+		pdo_duckdb_stmt_release_native(H->statements);
+	}
+}
+
+static int pdo_duckdb_stmt_dtor(pdo_stmt_t *stmt)
+{
+	pdo_duckdb_stmt *S = (pdo_duckdb_stmt *)stmt->driver_data;
+
+	pdo_duckdb_stmt_release_native(S);
 	pdo_duckdb_stmt_clear_expanded_bindings(S);
 	if (S->expanded_bindings) {
 		efree(S->expanded_bindings);

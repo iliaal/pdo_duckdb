@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `/proc` mounted this also holds against a link swapped in during the
   operation; on macOS, and on Linux without `/proc`, it does not. Windows is
   not covered: there only the check at open applies.
+- A `PDOStatement` freed after its `PDO` object, by the cycle collector or at
+  request shutdown, no longer uses the closed connection. Closing the
+  connection now releases the results and prepared statements that remain.
 
 ### Performance
 

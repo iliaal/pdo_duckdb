@@ -717,6 +717,7 @@ static void duckdb_handle_closer(pdo_dbh_t *dbh) /* {{{ */
 	if (H) {
 		pdo_duckdb_instance *instance = H->instance;
 		pdo_duckdb_db_handle **member;
+		pdo_duckdb_statements_release(H);
 		pdo_duckdb_appenders_release(H);
 		pdo_duckdb_native_cleanup_enter(H);
 		if (H->conn) {
@@ -869,7 +870,7 @@ static bool duckdb_handle_preparer(pdo_dbh_t *dbh, zend_string *sql, pdo_stmt_t 
 	}
 
 	S = ecalloc(1, sizeof(pdo_duckdb_stmt));
-	S->H = H;
+	pdo_duckdb_stmt_link(S, H);
 	S->native_structures = pdo_attr_lval(driver_options, PDO_DUCKDB_ATTR_NATIVE_STRUCTURES,
 		H->native_structures) != 0;
 	S->transaction_effect = pdo_duckdb_sql_first_transaction_effect(ZSTR_VAL(sql), ZSTR_LEN(sql));
