@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.3] - 2026-12-31
+
 ### Fixed
 
 - `open_basedir` now also applies to the files DuckDB keeps next to a database
@@ -953,7 +955,8 @@ Initial release. A PDO driver for DuckDB.
   table/schema names are rejected, rather than silently truncating the statement
   or identifier at the NUL.
 
-[Unreleased]: https://github.com/iliaal/pdo_duckdb/compare/0.10.2...HEAD
+[Unreleased]: https://github.com/iliaal/pdo_duckdb/compare/0.10.3...HEAD
+[0.10.3]: https://github.com/iliaal/pdo_duckdb/releases/tag/0.10.3
 [0.10.2]: https://github.com/iliaal/pdo_duckdb/releases/tag/0.10.2
 [0.10.1]: https://github.com/iliaal/pdo_duckdb/releases/tag/0.10.1
 [0.10.0]: https://github.com/iliaal/pdo_duckdb/releases/tag/0.10.0

@@ -5,7 +5,7 @@ import json, subprocess, sys, tempfile
 from pathlib import Path
 
 MATRIX = Path(__file__).resolve().parent / "binary-matrix.py"
-VERSION = "0.10.2"
+VERSION = "0.10.3"
 
 
 def run_matrix(*args, expect_ok=True):
