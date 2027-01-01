@@ -860,6 +860,7 @@ static bool duckdb_handle_preparer(pdo_dbh_t *dbh, zend_string *sql, pdo_stmt_t 
 	bool remote = false, attached = false, legacy_parser = true;
 	pdd_bridge_status status;
 
+	if (PDO_DUCKDB_HAS_OOM()) return false;
 	if (PDO_CURSOR_FWDONLY != pdo_attr_lval(driver_options, PDO_ATTR_CURSOR, PDO_CURSOR_FWDONLY)) {
 		pdo_duckdb_error(dbh, "DuckDB PDO driver only supports forward-only cursors");
 		return false;
@@ -870,6 +871,10 @@ static bool duckdb_handle_preparer(pdo_dbh_t *dbh, zend_string *sql, pdo_stmt_t 
 	}
 
 	S = ecalloc(1, sizeof(pdo_duckdb_stmt));
+	if (PDO_DUCKDB_HAS_OOM()) {
+		efree(S);
+		return false;
+	}
 	pdo_duckdb_stmt_link(S, H);
 	S->native_structures = pdo_attr_lval(driver_options, PDO_DUCKDB_ATTR_NATIVE_STRUCTURES,
 		H->native_structures) != 0;
@@ -893,6 +898,7 @@ static bool duckdb_handle_preparer(pdo_dbh_t *dbh, zend_string *sql, pdo_stmt_t 
 		if (S->sql_plan) {
 			bool selected_legacy_parser = legacy_parser;
 			probe = pdo_duckdb_sql_parse_probe(S->sql_plan);
+			if (PDO_DUCKDB_HAS_OOM()) goto prepare_done;
 			if (legacy_parser) {
 				status = pdd_bridge_query_uses_legacy_parser(H->conn, ZSTR_VAL(probe), ZSTR_LEN(probe),
 					&selected_legacy_parser, &bridge_error);
@@ -906,16 +912,19 @@ static bool duckdb_handle_preparer(pdo_dbh_t *dbh, zend_string *sql, pdo_stmt_t 
 				error = plan_error;
 				if (S->sql_plan) {
 					probe = pdo_duckdb_sql_parse_probe(S->sql_plan);
+					if (PDO_DUCKDB_HAS_OOM()) goto prepare_done;
 				}
 			}
 			if (status == PDD_BRIDGE_OK && S->sql_plan) {
 				S->expanded_binding_count = S->sql_plan->binding_count;
 				if (S->expanded_binding_count) {
 					S->expanded_bindings = ecalloc(S->expanded_binding_count, sizeof(*S->expanded_bindings));
+					if (PDO_DUCKDB_HAS_OOM()) goto prepare_done;
 				}
 				rewritten = pdo_duckdb_sql_native(S->sql_plan);
 			}
 		}
+prepare_done: ;
 	} zend_catch {
 		pdo_duckdb_instance_unlock(H);
 		if (probe) {
@@ -929,6 +938,14 @@ static bool duckdb_handle_preparer(pdo_dbh_t *dbh, zend_string *sql, pdo_stmt_t 
 		}
 		zend_bailout();
 	} zend_end_try();
+	if (PDO_DUCKDB_HAS_OOM()) {
+		pdo_duckdb_instance_unlock(H);
+		if (probe) zend_string_release(probe);
+		if (rewritten) zend_string_release(rewritten);
+		if (error) zend_string_release(error);
+		pdd_bridge_error_free(&bridge_error);
+		return false;
+	}
 	if (!S->sql_plan) {
 		pdo_duckdb_instance_unlock(H);
 		pdo_duckdb_error(dbh, ZSTR_VAL(error));
