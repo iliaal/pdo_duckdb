@@ -886,6 +886,10 @@ static int pdo_duckdb_stmt_execute(pdo_stmt_t *stmt)
 			S->expanded_binding_count, &error);
 		if (!expanded) {
 			pdo_duckdb_stmt_clear_expanded_bindings(S);
+			if (PDO_DUCKDB_HAS_OOM()) {
+				if (error) zend_string_release(error);
+				return 0;
+			}
 			pdo_duckdb_error_stmt(stmt, ZSTR_VAL(error));
 			zend_string_release(error);
 			return 0;

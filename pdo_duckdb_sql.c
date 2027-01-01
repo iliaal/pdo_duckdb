@@ -4,7 +4,8 @@
 
 #include "php.h"
 #include "Zend/zend_smart_str.h"
-#include "pdo_duckdb_sql.h"
+#include "ext/pdo/php_pdo_driver.h"
+#include "php_pdo_duckdb_int.h"
 
 static bool pdo_duckdb_sql_identifier_start(unsigned char c)
 {
@@ -159,6 +160,7 @@ static bool pdo_duckdb_sql_add_placeholder(pdo_duckdb_sql_plan *plan,
 			zval value;
 			ZVAL_LONG(&value, (zend_long)index);
 			zend_hash_str_add_new(&plan->names, ZSTR_VAL(plan->sql) + offset, length, &value);
+			if (PDO_DUCKDB_HAS_OOM()) return false;
 		}
 	}
 	if (plan->occurrence_count == plan->occurrence_capacity) {
@@ -168,6 +170,7 @@ static bool pdo_duckdb_sql_add_placeholder(pdo_duckdb_sql_plan *plan,
 		}
 		plan->placeholders = safe_erealloc(plan->placeholders, capacity, sizeof(*plan->placeholders), 0);
 		plan->occurrence_capacity = capacity;
+		if (PDO_DUCKDB_HAS_OOM()) return false;
 	}
 	plan->placeholders[plan->occurrence_count++] = (pdo_duckdb_sql_placeholder){offset, length, index, true};
 	if (index >= plan->native_next_position) {
@@ -184,6 +187,11 @@ static void pdo_duckdb_sql_add_native_placeholder(pdo_duckdb_sql_plan *plan,
 	zval *found, slot;
 	size_t index;
 	bool anonymous = false;
+
+	if (PDO_DUCKDB_HAS_OOM()) {
+		zend_string_release(key);
+		return;
+	}
 
 	if (quote) {
 		size_t decoded = 0;
@@ -238,6 +246,10 @@ static void pdo_duckdb_sql_add_native_placeholder(pdo_duckdb_sql_plan *plan,
 		if (!anonymous) {
 			ZVAL_LONG(&slot, (zend_long)position);
 			zend_hash_add_new(&plan->native_names, key, &slot);
+			if (PDO_DUCKDB_HAS_OOM()) {
+				zend_string_release(key);
+				return;
+			}
 		}
 		if (!found) {
 			ZVAL_LONG(&slot, (zend_long)index);
@@ -248,6 +260,7 @@ static void pdo_duckdb_sql_add_native_placeholder(pdo_duckdb_sql_plan *plan,
 		plan->native_next_position = (size_t)position + 1;
 	}
 	zend_string_release(key);
+	if (PDO_DUCKDB_HAS_OOM()) return;
 	if (plan->native_occurrence_count == plan->native_occurrence_capacity) {
 		size_t capacity = plan->native_occurrence_capacity ? plan->native_occurrence_capacity * 2 : 8;
 		if (capacity < plan->native_occurrence_capacity) {
@@ -276,6 +289,10 @@ pdo_duckdb_sql_plan *pdo_duckdb_sql_plan_create(zend_string *sql, bool legacy_pa
 		return NULL;
 	}
 	plan = ecalloc(1, sizeof(*plan));
+	if (PDO_DUCKDB_HAS_OOM()) {
+		efree(plan);
+		return NULL;
+	}
 	plan->sql = zend_string_copy(sql);
 	plan->legacy_parser = legacy_parser;
 	zend_hash_init(&plan->names, 8, NULL, NULL, 0);
@@ -378,6 +395,7 @@ pdo_duckdb_sql_plan *pdo_duckdb_sql_plan_create(zend_string *sql, bool legacy_pa
 					}
 					pdo_duckdb_sql_add_native_placeholder(plan, start, pos - start,
 						text + name_start, name_end - name_start, numeric, quote);
+					if (PDO_DUCKDB_HAS_OOM()) goto oom;
 				}
 			}
 		} else if (pdo_duckdb_sql_identifier_start(c)) {
@@ -426,6 +444,7 @@ pdo_duckdb_sql_plan *pdo_duckdb_sql_plan_create(zend_string *sql, bool legacy_pa
 			zval slot;
 			ZVAL_LONG(&slot, (zend_long)i);
 			zend_hash_index_add_new(&plan->native_positions, (zend_ulong)i, &slot);
+			if (PDO_DUCKDB_HAS_OOM()) goto oom;
 		}
 		for (size_t i = 0; i < plan->native_occurrence_count; i++) {
 			const pdo_duckdb_sql_placeholder *placeholder = &plan->native_placeholders[i];
@@ -434,11 +453,17 @@ pdo_duckdb_sql_plan *pdo_duckdb_sql_plan_create(zend_string *sql, bool legacy_pa
 				zval slot;
 				ZVAL_LONG(&slot, (zend_long)zend_hash_num_elements(&plan->native_positions));
 				zend_hash_index_add_new(&plan->native_positions, (zend_ulong)placeholder->index, &slot);
+				if (PDO_DUCKDB_HAS_OOM()) goto oom;
 			}
 		}
 	}
 	plan->binding_count = zend_hash_num_elements(&plan->native_positions);
 	return plan;
+
+oom:
+	/* No secondary error string is needed: Zend owns the queued fatal. */
+	pdo_duckdb_sql_plan_destroy(plan);
+	return NULL;
 }
 
 void pdo_duckdb_sql_plan_destroy(pdo_duckdb_sql_plan *plan)
@@ -495,7 +520,9 @@ static void pdo_duckdb_sql_append_bytes(smart_str *output, const char *data, siz
 	if (blob || memchr(data, '\0', length)) {
 		static const char hex[] = "0123456789abcdef";
 		smart_str_appends(output, blob ? "system.main.from_hex('" : "system.main.decode(system.main.from_hex('");
+		if (PDO_DUCKDB_HAS_OOM()) return;
 		char *out = smart_str_extend(output, zend_safe_address_guarded(length, 2, 0));
+		if (PDO_DUCKDB_HAS_OOM()) return;
 		for (size_t i = 0; i < length; i++) {
 			unsigned char c = (unsigned char)data[i];
 			*out++ = hex[c >> 4];
@@ -514,6 +541,7 @@ static zend_string *pdo_duckdb_sql_render(const pdo_duckdb_sql_plan *plan,
 	size_t copied = 0;
 	size_t pdo_index = 0, native_index = 0;
 	size_t native_count = values ? plan->native_occurrence_count : 0;
+	if (PDO_DUCKDB_HAS_OOM()) return NULL;
 	/* No substitution: the caller releases this reference just like a newly
 	 * rendered string. Keep native placeholders intact until expansion. */
 	if (plan->occurrence_count == 0 && native_count == 0) {
@@ -530,29 +558,39 @@ static zend_string *pdo_duckdb_sql_render(const pdo_duckdb_sql_plan *plan,
 				: pdo_duckdb_sql_binding_slot(plan, (zend_ulong)placeholder->index);
 		}
 		smart_str_appendl(&output, ZSTR_VAL(plan->sql) + copied, placeholder->offset - copied);
+		if (PDO_DUCKDB_HAS_OOM()) goto oom;
 		if (native && (slot == SIZE_MAX || !values[slot].value)) {
 			smart_str_appendl(&output, ZSTR_VAL(plan->sql) + placeholder->offset, placeholder->length);
 		} else if (values) {
 			/* Keep a negative number or quoted value separate from preceding SQL tokens. */
 			smart_str_appendc(&output, ' ');
+			if (PDO_DUCKDB_HAS_OOM()) goto oom;
 			if (values[slot].quote) {
 				pdo_duckdb_sql_append_bytes(&output, ZSTR_VAL(values[slot].value),
 					ZSTR_LEN(values[slot].value), values[slot].blob);
 			} else {
 				smart_str_append(&output, values[slot].value);
 			}
+			if (PDO_DUCKDB_HAS_OOM()) goto oom;
 			smart_str_appendc(&output, ' ');
 		} else if (probe) {
 			smart_str_appends(&output, " '' ");
 		} else {
 			smart_str_appendc(&output, '$');
+			if (PDO_DUCKDB_HAS_OOM()) goto oom;
 			smart_str_append_long(&output, (zend_long)placeholder->index + 1);
 		}
+		if (PDO_DUCKDB_HAS_OOM()) goto oom;
 		copied = placeholder->offset + placeholder->length;
 	}
 	smart_str_appendl(&output, ZSTR_VAL(plan->sql) + copied, ZSTR_LEN(plan->sql) - copied);
+	if (PDO_DUCKDB_HAS_OOM()) goto oom;
 	smart_str_0(&output);
 	return output.s ? output.s : ZSTR_EMPTY_ALLOC();
+
+oom:
+	smart_str_free(&output);
+	return NULL;
 }
 
 zend_string *pdo_duckdb_sql_native(const pdo_duckdb_sql_plan *plan)
@@ -569,6 +607,7 @@ zend_string *pdo_duckdb_sql_expand(const pdo_duckdb_sql_plan *plan,
 	const pdo_duckdb_sql_binding *values, size_t count, zend_string **error)
 {
 	*error = NULL;
+	if (PDO_DUCKDB_HAS_OOM()) return NULL;
 	if (count != plan->binding_count) {
 		*error = zend_string_init("number of bound variables does not match number of tokens",
 			sizeof("number of bound variables does not match number of tokens") - 1, 0);
