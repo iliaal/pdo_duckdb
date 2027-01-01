@@ -111,7 +111,11 @@ if ($v2) {
         ['quoted',16384,65536], ['nul',16384,65536], ['blob',16384,65536]);
 }
 foreach ($cases as [$kind,$n,$margin]) {
-    [$rc,$out] = runChild($php . ' -r ' . escapeshellarg($child) . ' -- '
+    // The larger unique-name table can grow by 80 KiB in one allocation on
+    // debug PHP. Leave enough hard-limit headroom for that allocation to queue
+    // the soft fatal rather than abort immediately. The soft limit is unchanged.
+    $hardLimit = $kind === 'unique' && $n === 8192 ? 150 : 110;
+    [$rc,$out] = runChild($php . " -d memory_hard_limit_percent=$hardLimit -r " . escapeshellarg($child) . ' -- '
         . escapeshellarg($kind) . " $n $margin", $env);
     if ($rc !== 255 || !str_contains($out,"operation reached\n") ||
         !str_contains($out,'Allowed memory size') || !str_contains($out,"attached=0\nshutdown ok\n")
