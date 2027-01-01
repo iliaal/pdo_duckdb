@@ -3,8 +3,10 @@
 
 #include "duckdb.hpp"
 #include "duckdb/common/serializer/buffered_file_writer.hpp"
+#include "duckdb/main/capi/capi_internal.hpp"
 #include "duckdb/main/client_data.hpp"
 #include "duckdb/main/client_context.hpp"
+#include "duckdb/main/prepared_statement_data.hpp"
 #include "duckdb/parser/parsed_data/create_table_info.hpp"
 #include "duckdb/parser/statement/create_statement.hpp"
 #include "duckdb/parser/statement/delete_statement.hpp"
@@ -13,12 +15,15 @@
 #include "duckdb/parser/statement/update_statement.hpp"
 #include "duckdb/parser/statement/transaction_statement.hpp"
 #include "duckdb/parser/statement/explain_statement.hpp"
+#include "duckdb/parser/statement/select_statement.hpp"
+#include "duckdb/parser/tableref/expressionlistref.hpp"
 #include "duckdb/parser/parser.hpp"
 #if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
 #include "duckdb/common/enum_util.hpp"
 #include "duckdb/main/database_manager.hpp"
 #include "duckdb/main/parse_iterator.hpp"
 #include "duckdb/main/query_result_stream.hpp"
+#include "duckdb/parser/query_node/insert_query_node.hpp"
 #include "duckdb/parser/query_node/merge_query_node.hpp"
 #include "duckdb/parser/query_node/update_query_node.hpp"
 #endif
@@ -752,5 +757,108 @@ extern "C" void pdd_bridge_result_destroy(pdd_bridge_result **result) {
 		*result = nullptr;
 	} catch (...) {
 		*result = nullptr;
+	}
+}
+
+namespace {
+
+// Whether every parameter is a whole value of the VALUES list, so that its only use is the cast to its
+// column's type. A plan in which one parameter occurs twice never fits: DuckDB always makes a new one.
+bool parameters_are_inserted_values(const duckdb::InsertStatement &statement) {
+	auto values = statement.GetValuesList();
+	if (!values) {
+		return false;
+	}
+	for (auto &row : values->values) {
+		for (auto &expression : row) {
+			// HasParameter() doesn't look into subqueries.
+			if (expression->GetExpressionClass() != duckdb::ExpressionClass::PARAMETER &&
+				(expression->HasParameter() || expression->HasSubquery())) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+duckdb::shared_ptr<duckdb::PreparedStatementData> prepared_plan(duckdb::ClientContext &context,
+	const duckdb::PreparedStatement &statement) {
+#if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
+	auto &plans = duckdb::ClientData::Get(context).prepared_statements;
+	auto entry = plans.find(duckdb::Identifier(statement.GetName()));
+	return entry == plans.end() ? nullptr : entry->second;
+#else
+	return statement.data;
+#endif
+}
+
+bool cast_value(duckdb::ClientContext &context, const duckdb::Value &value, const duckdb::LogicalType &type,
+	duckdb::Value &output) {
+#if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
+	auto result = value.TryCastAs(context, type);
+	if (!result) {
+		return false;
+	}
+	output = std::move(*result);
+	return true;
+#else
+	// DuckDB 1.5's cast from VARCHAR to TIMETZ reports success for a bad value, with an error and a NULL.
+	duckdb::string error;
+	return value.TryCastAs(context, type, output, &error) && error.empty();
+#endif
+}
+
+}
+
+extern "C" void pdd_bridge_prepared_type_insert_values(duckdb_connection handle,
+	duckdb_prepared_statement prepared) {
+	duckdb::vector<std::pair<duckdb::BoundParameterData *, duckdb::BoundParameterData>> originals;
+	bool fits = false;
+	try {
+		pdd_bridge::check_identity();
+		auto &context = *connection(handle).context;
+		auto &wrapper = *reinterpret_cast<duckdb::PreparedStatementWrapper *>(prepared);
+		auto plan = prepared_plan(context, *wrapper.statement);
+		if (!plan || plan->statement_type != duckdb::StatementType::INSERT_STATEMENT ||
+			plan->properties.always_require_rebind) {
+			return;
+		}
+		duckdb::vector<std::pair<duckdb::BoundParameterData *, const duckdb::LogicalType *>> mismatches;
+		for (auto &expected : plan->value_map) {
+			auto bound = wrapper.values.find(expected.first);
+			if (bound != wrapper.values.end() &&
+				bound->second.GetValue().type() != expected.second->return_type) {
+				mismatches.emplace_back(&bound->second, &expected.second->return_type);
+			}
+		}
+		if (mismatches.empty() ||
+			!parameters_are_inserted_values(plan->unbound_statement->Cast<duckdb::InsertStatement>())) {
+			return;
+		}
+		originals.reserve(mismatches.size());
+		context.RunFunctionInTransaction([&] {
+			// An exception that leaves this function would abort the caller's transaction.
+			try {
+				for (auto &mismatch : mismatches) {
+					duckdb::Value value;
+					if (!cast_value(context, mismatch.first->GetValue(), *mismatch.second, value)) {
+						return;
+					}
+					duckdb::BoundParameterData replacement(std::move(value));
+					originals.emplace_back(mismatch.first, std::move(*mismatch.first));
+					*mismatch.first = std::move(replacement);
+				}
+				// The catalog can have changed since prepare(), and then the expected types are out of date.
+				fits = !plan->RequireRebind(context, &wrapper.values);
+			} catch (...) {
+			}
+		}, false);
+	} catch (...) {
+		fits = false;
+	}
+	if (!fits) {
+		for (auto &original : originals) {
+			*original.first = std::move(original.second);
+		}
 	}
 }
