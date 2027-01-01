@@ -1202,13 +1202,17 @@ static pdo_duckdb_sql_token pdo_duckdb_sql_next_token(pdo_duckdb_sql_scanner *sc
 			token.kind = PDO_DUCKDB_SQL_TOKEN_OTHER;
 			return token;
 		}
-		if (c == '"') {
+		if (c == '"'
+#ifdef HAVE_DUCKDB_V2
+				|| c == '`'
+#endif
+				) {
 			size_t start;
 			scanner->pos++;
 			start = scanner->pos;
 			while (scanner->pos < scanner->len) {
-				if (scanner->sql[scanner->pos] == '"') {
-					if (scanner->pos + 1 < scanner->len && scanner->sql[scanner->pos + 1] == '"') {
+				if ((unsigned char)scanner->sql[scanner->pos] == c) {
+					if (scanner->pos + 1 < scanner->len && (unsigned char)scanner->sql[scanner->pos + 1] == c) {
 						scanner->pos += 2;
 						continue;
 					}
