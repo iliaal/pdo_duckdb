@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- SQL placeholder planning and deferred SQL rendering stop at a queued memory-limit error instead of allocating until the hard limit aborts PHP. A failed deferred expansion no longer executes SQL (including a parameterized `ATTACH`) before the pending fatal is delivered; the connection can be reused during shutdown. This applies to DuckDB 1.5 and 2.0 on PHP engines with deferred memory-limit errors.
+
 - On DuckDB 2.0, backtick-quoted identifiers containing semicolons and transaction keywords no longer make `PDO::exec()` misclassify a SQL batch as a transaction batch and return the wrong affected-row count. Parentheses inside these identifiers no longer hide a later `BEGIN` from `inTransaction()`; backtick-quoted `EXPLAIN` options now also recognize `ANALYZE` when tracking transaction state.
 
 ## [0.10.3] - 2026-12-31
