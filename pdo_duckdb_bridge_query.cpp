@@ -16,6 +16,7 @@
 #include "duckdb/parser/statement/transaction_statement.hpp"
 #include "duckdb/parser/statement/explain_statement.hpp"
 #include "duckdb/parser/statement/select_statement.hpp"
+#include "duckdb/parser/query_node/select_node.hpp"
 #include "duckdb/parser/tableref/expressionlistref.hpp"
 #include "duckdb/parser/parser.hpp"
 #if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
@@ -762,18 +763,63 @@ extern "C" void pdd_bridge_result_destroy(pdd_bridge_result **result) {
 
 namespace {
 
+// Whether an expression has no parameter. HasParameter() doesn't look into subqueries, so a subquery counts as one.
+bool has_no_parameter(const duckdb::ParsedExpression *expression) {
+	return !expression || (!expression->HasParameter() && !expression->HasSubquery());
+}
+
 // Whether every parameter is a whole value of the VALUES list, so that its only use is the cast to its
-// column's type. A plan in which one parameter occurs twice never fits: DuckDB always makes a new one.
+// column's type. Only a plain INSERT ... VALUES fits: ORDER BY, LIMIT, OFFSET, a WITH clause, RETURNING and
+// ON CONFLICT can use a parameter elsewhere, where its type comes from that use. A plan in which one parameter
+// occurs twice never fits: DuckDB always makes a new one.
 bool parameters_are_inserted_values(const duckdb::InsertStatement &statement) {
-	auto values = statement.GetValuesList();
-	if (!values) {
+#if PDO_DUCKDB_BRIDGE_ENGINE_MAJOR >= 2
+	if (!statement.node) {
 		return false;
+	}
+	auto &insert = *statement.node;
+	if (!insert.modifiers.empty() || !insert.cte_map.map.empty()) {
+		return false;
+	}
+#else
+	auto &insert = statement;
+	if (!insert.cte_map.map.empty()) {
+		return false;
+	}
+#endif
+	auto values = statement.GetValuesList();
+	if (!values || !insert.select_statement || !insert.select_statement->node) {
+		return false;
+	}
+	auto &select = insert.select_statement->node->Cast<duckdb::SelectNode>();
+	if (!select.modifiers.empty() || select.sample || !select.cte_map.map.empty()) {
+		return false;
+	}
+	for (auto &expression : insert.returning_list) {
+		if (!has_no_parameter(expression.get())) {
+			return false;
+		}
+	}
+	if (insert.on_conflict_info) {
+		auto &conflict = *insert.on_conflict_info;
+		if (!has_no_parameter(conflict.condition.get())) {
+			return false;
+		}
+		if (conflict.set_info) {
+			if (!has_no_parameter(conflict.set_info->condition.get())) {
+				return false;
+			}
+			for (auto &expression : conflict.set_info->expressions) {
+				if (!has_no_parameter(expression.get())) {
+					return false;
+				}
+			}
+		}
 	}
 	for (auto &row : values->values) {
 		for (auto &expression : row) {
-			// HasParameter() doesn't look into subqueries.
 			if (expression->GetExpressionClass() != duckdb::ExpressionClass::PARAMETER &&
-				(expression->HasParameter() || expression->HasSubquery())) {
+				!has_no_parameter(expression.get())) {
 				return false;
 			}
 		}
