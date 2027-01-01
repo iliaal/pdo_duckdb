@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- On DuckDB 2.0, backtick-quoted identifiers containing semicolons and transaction keywords no longer make `PDO::exec()` misclassify a SQL batch as a transaction batch and return the wrong affected-row count. Parentheses inside these identifiers no longer hide a later `BEGIN` from `inTransaction()`; backtick-quoted `EXPLAIN` options now also recognize `ANALYZE` when tracking transaction state.
+
 ## [0.10.3] - 2026-12-31
 
 ### Fixed
