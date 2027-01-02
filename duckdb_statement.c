@@ -928,6 +928,7 @@ static int pdo_duckdb_stmt_execute(pdo_stmt_t *stmt)
 		}
 		stmt->row_count = (zend_long)rows_changed;
 	} else {
+		pdd_bridge_prepared_type_insert_values(S->H->conn, S->prepared);
 		if (S->H->unbuffered) {
 			execute_state = duckdb_pending_prepared_streaming(S->prepared, &pending);
 			if (execute_state != DuckDBSuccess) {

@@ -15,6 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - On DuckDB 2.0, backtick-quoted identifiers containing semicolons and transaction keywords no longer make `PDO::exec()` misclassify a SQL batch as a transaction batch and return the wrong affected-row count. Parentheses inside these identifiers no longer hide a later `BEGIN` from `inTransaction()`; backtick-quoted `EXPLAIN` options now also recognize `ANALYZE` when tracking transaction state.
 
+### Performance
+
+- A prepared `INSERT ... VALUES` with values bound alone, such as `(?, ?)`, no longer plans again at each `execute()` because
+  PHP binds another type than the column's: a row of `INTEGER, VARCHAR, DOUBLE, SMALLINT, TIMESTAMP` took 85 µs instead of 420 µs,
+  and 100 rows of `INTEGER, DOUBLE` per statement 480 µs instead of 1,653 µs. Statements that also use a parameter in
+  `ORDER BY`, `LIMIT`, `OFFSET`, a `WITH` clause, `RETURNING` or `ON CONFLICT` plan as before. Lists whose types already match gain nothing, and
+  100 rows of text per statement take about 1% more instructions (in a transaction, median of 15 alternating process pairs on
+  one core, one thread, PHP 8.3.6, DuckDB 2.0.1, Intel Xeon Processor @ 2.10GHz; instructions from callgrind).
+
 ## [0.10.3] - 2026-12-31
 
 ### Fixed

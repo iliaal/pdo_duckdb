@@ -83,6 +83,10 @@ pdd_bridge_status pdd_bridge_result_column(pdd_bridge_result *result, idx_t colu
 pdd_bridge_status pdd_bridge_result_fetch(pdd_bridge_result *result, duckdb_data_chunk *chunk,
 	pdd_bridge_error *error);
 void pdd_bridge_result_destroy(pdd_bridge_result **result);
+/* DuckDB plans a prepared statement again at every execution that binds another type than the plan expects.
+ * For INSERT ... VALUES, cast values that stand alone in the list to those types, as the new plan would.
+ * Leaves every binding as it was unless the existing plan then fits; call it right before executing. */
+void pdd_bridge_prepared_type_insert_values(duckdb_connection connection, duckdb_prepared_statement prepared);
 
 #ifdef __cplusplus
 }
