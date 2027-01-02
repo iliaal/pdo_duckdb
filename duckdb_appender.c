@@ -148,11 +148,16 @@ static void pdo_duckdb_appender_desc_destroy(pdo_duckdb_nested_render_type *t)
 /* Each node is stored in its parent slot before anything inside it is
  * allocated, and child_count is set only once the child arrays exist, so a
  * memory_limit bailout leaves a tree pdo_duckdb_appender_desc_destroy() can
- * free, including the DuckDB-allocated child types and field names. */
+ * free, including the DuckDB-allocated child types and field names. When a
+ * deferred memory-limit error is pending, keep the published node owned by
+ * its parent but stop building the tree. */
 static pdo_duckdb_nested_render_type *pdo_duckdb_appender_desc_node(pdo_duckdb_nested_render_type **slot)
 {
+	if (PDO_DUCKDB_HAS_OOM()) {
+		return NULL;
+	}
 	*slot = ecalloc(1, sizeof(pdo_duckdb_appender_desc));
-	return *slot;
+	return PDO_DUCKDB_HAS_OOM() ? NULL : *slot;
 }
 
 static void pdo_duckdb_appender_desc_child(pdo_duckdb_nested_render_type **slot, duckdb_logical_type parent,
@@ -180,7 +185,13 @@ static void pdo_duckdb_appender_desc_fill(pdo_duckdb_nested_render_type *t)
 			}
 			n = duckdb_struct_type_child_count(t->logical_type);
 			t->children = ecalloc(n, sizeof(*t->children));
+			if (PDO_DUCKDB_HAS_OOM()) {
+				return;
+			}
 			desc->names = ecalloc(n, sizeof(*desc->names));
+			if (PDO_DUCKDB_HAS_OOM()) {
+				return;
+			}
 			t->child_count = n;
 			for (i = 0; i < n; i++) {
 				if (pdd_bridge_type_field_name(t->logical_type, i, &desc->names[i], &error) != PDD_BRIDGE_OK) {
@@ -188,7 +199,7 @@ static void pdo_duckdb_appender_desc_fill(pdo_duckdb_nested_render_type *t)
 					return;
 				}
 				pdo_duckdb_appender_desc_child(&t->children[i], t->logical_type, t->type, i);
-				if (EG(exception)) {
+				if (EG(exception) || PDO_DUCKDB_HAS_OOM()) {
 					return;
 				}
 			}
@@ -197,7 +208,7 @@ static void pdo_duckdb_appender_desc_fill(pdo_duckdb_nested_render_type *t)
 			t->children = ecalloc(2, sizeof(*t->children));
 			t->child_count = 2;
 			pdo_duckdb_appender_desc_child(&t->children[0], t->logical_type, t->type, 0);
-			if (EG(exception)) {
+			if (EG(exception) || PDO_DUCKDB_HAS_OOM()) {
 				return;
 			}
 			pdo_duckdb_appender_desc_child(&t->children[1], t->logical_type, t->type, 1);
@@ -221,6 +232,9 @@ static void pdo_duckdb_appender_desc_child(pdo_duckdb_nested_render_type **slot,
 	duckdb_type parent_tid, idx_t i)
 {
 	pdo_duckdb_nested_render_type *t = pdo_duckdb_appender_desc_node(slot);
+	if (!t) {
+		return;
+	}
 
 	switch (parent_tid) {
 		case DUCKDB_TYPE_LIST:
@@ -1116,9 +1130,15 @@ static void pdo_duckdb_appender_create_impl(INTERNAL_FUNCTION_PARAMETERS)
 		a->col_probes = ecalloc(a->ncols, sizeof(duckdb_prepared_statement));
 		for (c = 0; c < a->ncols; c++) {
 			pdo_duckdb_nested_render_type *d = pdo_duckdb_appender_desc_node(&a->col_desc[c]);
+			if (!d) {
+				goto cache_oom;
+			}
 			d->type = a->col_type_ids[c];
 			d->logical_type = a->col_types[c];
 			pdo_duckdb_appender_desc_fill(d);
+			if (PDO_DUCKDB_HAS_OOM()) {
+				goto cache_oom;
+			}
 			if (EG(exception)) {
 				zval_ptr_dtor(return_value);
 				ZVAL_NULL(return_value);
@@ -1133,11 +1153,22 @@ static void pdo_duckdb_appender_create_impl(INTERNAL_FUNCTION_PARAMETERS)
 				}
 			}
 		}
+		if (PDO_DUCKDB_HAS_OOM()) {
+			goto cache_oom;
+		}
 		a->col_checks = emalloc(a->ncols * PDO_DUCKDB_CHK_KINDS);
 		for (c = 0; c < a->ncols; c++) {
 			pdo_duckdb_appender_plan_checks(a, c);
 		}
 	}
+	return;
+
+cache_oom:
+	/* The object owns even partially filled descriptors and probes. Nothing
+	 * was appended; destroy without trying to flush before the queued fatal. */
+	a->closed = true;
+	zval_ptr_dtor(return_value);
+	ZVAL_NULL(return_value);
 }
 
 ZEND_METHOD(Pdo_Duckdb, duckdbAppender)
